@@ -1,0 +1,69 @@
+# Virtual Mall Studio
+
+A local-first 3D shopping mall editor built with React, Vite, Three.js, React Three Fiber, and Drei.
+
+## Run locally
+
+1. Install Node.js (LTS).
+2. From this folder, run `npm install`.
+3. Run `npm run dev`.
+4. Open the local URL printed by Vite (normally `http://localhost:5173`).
+
+The first visit is an extended scroll-through of real 360° seasonal panoramas. Reaching the end of the scroll opens the mall automatically (choose **Enter the mall** to skip ahead), where a one-step prompt offers to place your first photo on a shelf or jump into the editor. **Skip intro next time** opens the last saved project directly on later visits.
+
+## Deploy to Vercel
+
+This is a static Vite app; `vercel.json` already sets the build (`npm run build`), the `dist` output, an SPA fallback, and long-lived caching for the 3D assets.
+
+1. Push this repository to GitHub, GitLab, or Bitbucket.
+2. In Vercel, choose **Add New → Project** and import the repository.
+3. Keep the detected Vite settings and deploy.
+
+Or from this folder with the Vercel CLI:
+
+```bash
+npx vercel         # preview deployment
+npx vercel --prod  # production deployment
+```
+
+Projects, schedules, and uploaded photos live in the visitor's browser (localStorage and IndexedDB), so the deployment needs no database or server. Each device keeps its own workspace.
+
+## Working features
+
+- **Cinematic entry:** an 800vh scroll progression pans through real 360° spring, summer, autumn, winter, and indoor HDR panoramas. Reaching the end enters the mall automatically. Lightweight 2D petals, falling leaves, snowfall, seasonal color, and a bright threshold glow add atmosphere without modeled intro scenery. Reduced-motion preferences are respected.
+- **First display prompt:** on the first visit to a project, a single-screen prompt turns one uploaded photo into a shelf display and walks the camera to it, with **Edit my mall** to switch straight into the editor instead.
+- **First-person mall:** human-height WASD movement, pointer lock, mouse look, smooth acceleration, collision checks, Shift sprint, Space jump, an interaction reticle, and E/click shelf interaction. Phones and tablets get drag-to-look plus an on-screen walk pad. The editor camera remains available as a secondary mode.
+- **Walkable mall:** new projects start with two floors, four shops on each floor, four aisles per shop, and three individually addressable shelves per aisle. Shelving is modelled in code as supermarket bays — powder-coated steel uprights, four slotted decks, a coloured price rail on every front edge, and a solid back panel — behind aluminium-framed storefront glazing with automatic sliding shop doors. Shelves stay empty until an image is scheduled; a tiled marble PBR floor and an interior HDR environment carry the lighting. Shop, floor, aisle, and shelving-section controls add structured space while preserving shelf IDs.
+- **Shelf posters:** every scheduled image becomes the same fixed 0.58 × 0.86 m framed poster, cropped centre-out to fill the frame, so a phone snapshot never towers over a shelf. Uploads are re-encoded to at most 1280 px and about 1.5 MB before they are stored.
+- **Wall finishes:** twelve painted-in-code wallpapers — galaxy sunset, aurora night, Carrara marble, terrazzo confetti, loft brick, tropical leaf, neon grid, ocean glass, forest mist, raffia linen, candy stripes, and warm plaster — Click a wall in the 3D editor to pick that surface and finish only it: shop back walls, shop side walls, corridor bands, and the atrium end wall each keep their own finish. Choose **Every wall** to re-theme the whole mall in one click.
+- **Floor finishes:** Carrara marble plus terrazzo, oak planks, travertine, slate tiles, and polished concrete. The chosen floor runs under the atrium and inside every shop, and marble keeps its photographed PBR texture set.
+- **The outside world:** **Step outside** leaves the mall and puts you on the plaza in Finiș, Bihor - real aerial imagery of the commune at 46.64694 N, 22.31556 E stitched from Cesium ion's World Imagery, the Crișul Negru, the Codru-Moma foothills and the hazy Apuseni ridge, whitewashed village houses with tiled hip roofs, a church spire, orchards, haystacks, the DJ 764 road, and the mall's stone-and-glass envelope with its illuminated sign. Walk the plaza and the street, then **Enter the mall** to go back inside. The sky, shadows and street lamps follow the same sunrise and sunset as the interior.
+- **Date filter:** choosing a date filters the active displays and walks the camera to the first matching aisle. The display manager lists every match with a walk-to-shelf action, and each scheduled card has a map-pin jump.
+- **Destination directory:** search and choose one clearly labelled floor/shop/aisle/shelf destination, then navigate there.
+- **Date-based promotional displays:** upload JPG, PNG, or WEBP images (up to 10 MB), assign a shelf and inclusive start/optional end dates, preview another mall date, edit/reschedule, or delete. A shelf shows the active image for the selected date; overlapping schedules use the latest start date. Images are persisted in IndexedDB and schedules in local project storage. **Remove all shelf images** clears every schedule and image file in one step, including uploads that no longer have a schedule.
+- **Project workflow:** local project create/open/rename/delete, editor navigation, shelf selection, undo/redo for mall-structure edits, and shelf duplication.
+- **Date comparison:** compare active-display counts for two dates and switch the 3D scene to the comparison date without changing stored schedules.
+- **Live assistant:** the chat panel streams replies token by token from any OpenAI-compatible chat endpoint. Paste an API key, base URL, and model in the panel settings; the key stays in this browser. It answers general questions as well as mall questions and can change the wallpaper, open the upload panel for a real shelf and date, walk to a shelf, preview a date, or add shops and floors. Without a key the built-in offline shelf shortcuts still run.
+- **3D photo viewer:** click a scheduled photo on a shelf (or its thumbnail in the inspector) to lift it into a full-screen gallery frame that can be dragged to spin, zoomed, and reset.
+
+## Controls
+
+- Click **Start walking** or the 3D scene to capture the mouse; press **Esc** to release it.
+- **W/A/S/D** move, mouse looks, **Shift** sprints, **Space** jumps, and **E** or click interacts with a shelf.
+- On a touch device, drag anywhere on the 3D view to look and use the on-screen arrows to walk; tap a shelf to inspect it.
+- Open the mall guide from the upper toolbar to search for a floor/shop/aisle/shelf destination. Use the date bar to preview schedules and its image controls to manage displays.
+- In the 3D editor, click a wall to finish that surface; the inspector also lists every wall surface and the floors.
+- Click **Step outside** in the toolbar to walk the plaza and village of Finiș; press **Esc** to release the mouse and **Enter the mall** to come back in.
+- Select a date in the timeline to preview the mall’s scheduled display state for that date.
+
+## Storage and limitations
+
+Projects and schedule metadata are stored in this browser; image blobs are stored in IndexedDB. Clearing browser site data removes them. The application does not currently have authentication, invitations, shared project storage, or real-time multi-user collaboration. The member display is a local-mode placeholder.
+
+The seasonal introduction uses photo-based 360° panoramas rather than modeled scenery; the walkable mall editor remains 3D. The mall architecture, storefronts, supermarket shelving, and escalators are generated in code from real-world retail proportions rather than imported building models, so they read as a clean supermarket interior but are still stylised rather than photoreal. Realism comes from PBR materials — polished marble with clearcoat, physically based storefront glazing, brushed-metal framing, and brass inlays — an interior HDR environment, ACES tone mapping, soft PCSS shadows across the full mall, and warm per-shop ceiling lighting. There is no photogrammetry or scanned building mesh in the project. Outside, the aerial ground is Microsoft Bing Maps imagery requested through Cesium ion's World Imagery asset, and the village geometry is modelled in code around the commune's real coordinates. The Cesium ion token in `src/services/satelliteImagery.js` is a client-side token: rotate it at cesium.com or set `VITE_CESIUM_ION_TOKEN` to override it. Attribution is shown in the outside view, and if the imagery cannot be loaded the ground falls back to a painted meadow.
+
+Marble flooring is a PBR texture set from [Poly Haven](https://polyhaven.com) (CC0), alongside the panorama HDRIs used by the introduction: [Marble 01](https://polyhaven.com/a/marble_01), [Flower Hillside HDRI](https://polyhaven.com/a/flower_hillside), [Mall Parking Lot HDRI](https://polyhaven.com/a/mall_parking_lot), [Autumn Park HDRI](https://polyhaven.com/a/autumn_park), [Snowy Park HDRI](https://polyhaven.com/a/snowy_park_01), [Royal Esplanade mall HDRI](https://polyhaven.com/a/royal_esplanade), and [Leadenhall Market HDRI](https://polyhaven.com/a/leadenhall_market).
+
+The scene is designed to expand while remaining practical on desktop browsers; extremely large user-generated malls will still depend on the device’s rendering capacity.
+
+Run `npm test` for schedule, mall-layout and finish checks, and `npm run build` for a production build.
