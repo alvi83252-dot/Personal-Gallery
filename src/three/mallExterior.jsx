@@ -1,7 +1,21 @@
 import { useMemo } from 'react'
+import { useGLTF } from '@react-three/drei'
 import { BackSide, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace } from 'three'
 import { FINIS } from '../data/finis.js'
 import FinisBuildings from './finisVillage.jsx'
+
+/*
+ * CC0 models (no attribution required) from 3dassets.dev, baked into the repo:
+ * park trees — /assets/city-park-and-playground-park-tree-broadleaf-0d7e2fa1 and
+ * -conifer-f8c4d290; park bench — /assets/city-park-and-playground-park-bench-dfa5e953;
+ * round hay bale — /assets/farm-and-working-animals-hd-hay-bale-round-e1b0854b.
+ */
+const MODELS = {
+  broadleaf: '/models/park-tree-broadleaf.glb',
+  conifer: '/models/park-tree-conifer.glb',
+  bench: '/models/park-bench.glb',
+  hayBale: '/models/hay-bale-round.glb',
+}
 
 /* ---------------------------------------------------------------------------
  * Outside the mall.
@@ -35,10 +49,7 @@ const MAT = {
   churchRoof: std('#3f4a52', { roughness: 0.55, metalness: 0.3 }),
   wood: std('#8d6b45', { roughness: 0.85 }),
   woodDark: std('#5c4630', { roughness: 0.86 }),
-  trunk: std('#6b5741', { roughness: 0.95 }),
   leaf: std('#4a6b3f', { roughness: 0.92 }),
-  leafLight: std('#6c8a4c', { roughness: 0.92 }),
-  hay: std('#c8a95c', { roughness: 0.96 }),
   stone: std('#b6b1a4', { roughness: 0.88 }),
   dark: std('#2c3236', { roughness: 0.6 }),
   glass: std('#a9c4c8', { roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.42 }),
@@ -164,30 +175,33 @@ function hillRing({ inner, outer, seed, height, base, color, segments = 84, ring
 }
 
 function Tree({ position, scale = 1, variety = 0 }) {
+  const { scene } = useGLTF(variety === 0 ? MODELS.broadleaf : MODELS.conifer)
+  const model = useMemo(() => scene.clone(true), [scene])
   return <group position={position} scale={scale}>
-    <mesh position={[0, 1.6, 0]} material={MAT.trunk}>
-      <cylinderGeometry args={[0.22, 0.34, 3.2, 6]} />
-    </mesh>
-    {variety === 0
-      ? <mesh position={[0, 4.6, 0]} material={MAT.leaf} castShadow>
-        <sphereGeometry args={[2.4, 10, 8]} />
-      </mesh>
-      : <mesh position={[0, 4.2, 0]} material={MAT.leafLight} castShadow>
-        <coneGeometry args={[1.9, 5.6, 8]} />
-      </mesh>}
+    <primitive object={model} castShadow receiveShadow />
   </group>
 }
 
 function Haystack({ position, rotation = 0 }) {
+  const { scene } = useGLTF(MODELS.hayBale)
+  const model = useMemo(() => scene.clone(true), [scene])
   return <group position={position} rotation={[0, rotation, 0]}>
-    <mesh position={[0, 1.1, 0]} material={MAT.hay} castShadow>
-      <cylinderGeometry args={[1.5, 1.8, 2.2, 10]} />
-    </mesh>
-    <mesh position={[0, 2.6, 0]} material={MAT.hay} castShadow>
-      <coneGeometry args={[1.6, 1.6, 10]} />
-    </mesh>
+    <primitive object={model} castShadow receiveShadow />
   </group>
 }
+
+function Bench({ position, rotation = 0 }) {
+  const { scene } = useGLTF(MODELS.bench)
+  const model = useMemo(() => scene.clone(true), [scene])
+  return <group position={position} rotation={[0, rotation, 0]}>
+    <primitive object={model} castShadow receiveShadow />
+  </group>
+}
+
+useGLTF.preload(MODELS.broadleaf)
+useGLTF.preload(MODELS.conifer)
+useGLTF.preload(MODELS.bench)
+useGLTF.preload(MODELS.hayBale)
 
 function Car({ position, rotation = 0, color = '#7a8288' }) {
       const paint = useMemo(() => std(color, { roughness: 0.35, metalness: 0.45 }), [color])
@@ -399,17 +413,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {[-6, -3, 3, 6].map((x) => <mesh key={`bollard-${x}`} position={[x, 0.5, -13.4]} material={MAT.dark}>
       <cylinderGeometry args={[0.12, 0.14, 1, 10]} />
     </mesh>)}
-    {[-9.2, 9.2].map((x) => <group key={`bench-${x}`} position={[x, 0, -20]}>
-      <mesh position={[0, 0.46, 0]} material={MAT.wood}>
-        <boxGeometry args={[2.4, 0.12, 0.62]} />
-      </mesh>
-      <mesh position={[0, 0.72, -0.26]} material={MAT.wood}>
-        <boxGeometry args={[2.4, 0.42, 0.1]} />
-      </mesh>
-      {[-1, 1].map((side) => <mesh key={side} position={[side * 0.9, 0.22, 0]} material={MAT.dark}>
-        <boxGeometry args={[0.12, 0.44, 0.5]} />
-      </mesh>)}
-    </group>)}
+    {[-9.2, 9.2].map((x, index) => <Bench key={`bench-${x}`} position={[x, 0, -20]} rotation={index === 0 ? Math.PI / 2 : -Math.PI / 2} />)}
 
     {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={sky.phase === 'night'} />}
 

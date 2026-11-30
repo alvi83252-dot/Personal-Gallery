@@ -418,7 +418,7 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       shadow-bias={-0.0004}
       shadow-normalBias={0.028}
     />
-    <MallExterior sky={sky} quality={quality} mallLength={mallLength} floors={floors} project={project} showEnvelope={mode === 'outside'} onImageryReady={onImageryReady} />
+    <MallExterior sky={sky} quality={quality} mallLength={mallLength} floors={floors} project={project} showEnvelope={mode === 'outside'} />
     <MallShell project={project} floors={floors} mallLength={mallLength} showRoof={mode !== 'editor'} night={sky.phase === 'night'} onPickWall={wallPickHandler} />
     <AtriumGarden mallLength={mallLength} />
     <DirectoryTotems mallLength={mallLength} floors={floors} />
