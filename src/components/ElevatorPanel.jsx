@@ -18,7 +18,9 @@ export default function ElevatorPanel({ floors = [], currentFloorId, onSelect, o
         {floors[currentIndex - 1] && <button type="button" onClick={() => onSelect(floors[currentIndex - 1].id)} title={`Ride down to ${floors[currentIndex - 1].name}`} aria-label={`Ride down to ${floors[currentIndex - 1].name}`}><ArrowDown size={14} /></button>}
       </div>
       <div className="lift-floor-list">
-        {floors.map((floor, index) => <button
+        {[...floors].reverse().map((floor) => {
+          const index = floors.indexOf(floor)
+          return <button
           key={floor.id}
           type="button"
           className={`lift-floor${floor.id === currentFloorId ? ' lift-floor-active' : ''}`}
@@ -28,7 +30,8 @@ export default function ElevatorPanel({ floors = [], currentFloorId, onSelect, o
           <span className="lift-floor-number">{index + 1}</span>
           <b>{floor.name}</b>
           <small>{index > currentIndex ? 'Up' : index < currentIndex ? 'Down' : 'Here'}</small>
-        </button>)}
+        </button>
+        })}
       </div>
     </div>
     <p className="lift-panel-note">Press a floor and the doors close automatically.</p>

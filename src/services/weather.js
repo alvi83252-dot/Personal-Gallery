@@ -1,4 +1,4 @@
-import { FINIS } from '../data/finis.js'
+import { VIEWPOINT } from '../data/viewpoint.js'
 
 /* ---------------------------------------------------------------------------
  * Live outside conditions.
@@ -13,7 +13,7 @@ import { FINIS } from '../data/finis.js'
 
 export const WEATHER_CACHE_KEY = 'vms.weather.v1'
 export const WEATHER_TTL_MS = 15 * 60 * 1000
-export const WEATHER_FALLBACK_LOCATION = { latitude: FINIS.latitude, longitude: FINIS.longitude }
+export const WEATHER_FALLBACK_LOCATION = { latitude: VIEWPOINT.latitude, longitude: VIEWPOINT.longitude }
 
 const SEASONS = ['winter', 'spring', 'summer', 'autumn']
 const NORTHERN_SEASONS = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter']

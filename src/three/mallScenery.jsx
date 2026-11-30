@@ -34,6 +34,9 @@ export const shopAccents = ['#e66d58', '#4bafa0', '#edb64d', '#a783c4', '#e786a8
 /* The glass lift stands against the right-hand side of the entrance atrium. The
  * balconies are cut around it so the same shaft serves every floor. */
 export const ELEVATOR = { x: 5.35, z: -8.55, half: 1.25, cabHalf: 1.02 }
+/* A real lift is deliberately unhurried: the cab and the rider's camera use the
+ * same travel time so the doors only part after the car has settled. */
+export const LIFT_TRAVEL_SECONDS = 5.4
 
 const marbleTexturePaths = [
   '/textures/marble_01_diff_1k.jpg',
@@ -933,14 +936,46 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
       {neon > 0.15 && <pointLight position={[0, 3.15, 2.4]} intensity={neon * 9} distance={10} decay={2} color="#9fe4ff" />}
     </group>
 
-    {/* far end wall, finished in the selected wallpaper */}
-    <mesh position={[0, 2.6, mallLength - 10]} material={MAT.plasterWarm}>
-      <boxGeometry args={[12.4, 5.2, 0.3]} />
+    {/* full-height curtain wall either side of the entrance: the mall is
+        sealed from the inside too, not just when the outside envelope is on */}
+    {[-1, 1].map((side) => {
+      const inner = 6.2
+      const outer = 22.8
+      const width = outer - inner
+      const centerX = side * (inner + width / 2)
+      return <group key={`front-wing-${side}`}>
+        <mesh position={[centerX, skylightY / 2, -10.02]} material={MAT.storeGlass}>
+          <boxGeometry args={[width, skylightY, 0.07]} />
+        </mesh>
+        <mesh position={[centerX, 0.46, -9.98]} material={MAT.stone}>
+          <boxGeometry args={[width, 0.92, 0.3]} />
+        </mesh>
+        <mesh position={[centerX, skylightY - 0.18, -9.98]} material={MAT.frame}>
+          <boxGeometry args={[width, 0.36, 0.24]} />
+        </mesh>
+        {Array.from({ length: Math.max(3, Math.round(width / 2.2)) }, (_, index) => {
+          const x = side * (inner + 1.1 + index * (width - 2.2) / Math.max(1, Math.max(3, Math.round(width / 2.2)) - 1))
+          return <mesh key={`front-mullion-${side}-${index}`} position={[x, skylightY / 2, -9.96]} material={MAT.frame}>
+            <boxGeometry args={[0.11, skylightY, 0.18]} />
+          </mesh>
+        })}
+        {Array.from({ length: floorCount }, (_, index) => (index + 1) * FLOOR_HEIGHT).filter((y) => y < skylightY - 0.4).map((y) => <mesh key={`front-band-${side}-${y}`} position={[centerX, y, -9.95]} material={MAT.stone}>
+          <boxGeometry args={[width, 0.38, 0.3]} />
+        </mesh>)}
+      </group>
+    })}
+    {[-1, 1].map((side) => <mesh key={`side-wall-${side}`} position={[side * 22.82, skylightY / 2, centerZ]} material={MAT.plaster} receiveShadow>
+      <boxGeometry args={[0.32, skylightY, mallLength]} />
+    </mesh>)}
+
+    {/* far end wall, finished in the selected wallpaper, now full width */}
+    <mesh position={[0, skylightY / 2, mallLength - 10]} material={MAT.plasterWarm} receiveShadow>
+      <boxGeometry args={[45.6, skylightY, 0.36]} />
     </mesh>
-    <mesh position={[0, 2.6, mallLength - 10.16]} rotation={[0, Math.PI, 0]} material={getWallpaperMaterial(atriumFinish, 4.4, 1.86)} {...pickable('atrium')}>
+    <mesh position={[0, 2.6, mallLength - 10.19]} rotation={[0, Math.PI, 0]} material={getWallpaperMaterial(atriumFinish, 4.4, 1.86)} {...pickable('atrium')}>
       <planeGeometry args={[12.4, 5.2]} />
     </mesh>
-    <mesh position={[0, 2.4, mallLength - 10.12]} material={MAT.inlay}>
+    <mesh position={[0, 2.4, mallLength - 10.15]} material={MAT.inlay}>
       <boxGeometry args={[6.4, 2.6, 0.06]} />
     </mesh>
   </>
@@ -988,13 +1023,14 @@ function LiftButton({ floor, index, count, current, registerLiftTarget }) {
     mesh.userData.floorName = floor.name
     return registerLiftTarget(mesh)
   }, [floor.id, floor.name, registerLiftTarget])
-  return <group position={[0, -index * 0.15 - (count - 1) * 0.075, 0]}>
+  /* Higher floors sit above lower ones, as they do on a real lift panel. */
+  return <group position={[0, (index - (count - 1) / 2) * 0.16, 0]}>
     <mesh ref={hit}>
-      <boxGeometry args={[0.2, 0.14, 0.03]} />
+      <boxGeometry args={[0.28, 0.2, 0.04]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
     </mesh>
     <mesh position={[0, 0, -0.006]} material={MAT.bronze}>
-      <boxGeometry args={[0.2, 0.14, 0.024]} />
+      <boxGeometry args={[0.24, 0.16, 0.024]} />
     </mesh>
     <mesh position={[0, 0, 0.012]}>
       <boxGeometry args={[0.14, 0.085, 0.012]} />
@@ -1034,6 +1070,7 @@ export function GlassElevator({ floors, floorId, quality = 'high', night = false
   const cabDoorLeft = useRef(null)
   const cabDoorRight = useRef(null)
   const cabOpening = useRef(0)
+  const motion = useRef({ from: 0, to: 0, t: 1 })
   const floorIndex = Math.max(0, floors.findIndex((floor) => floor.id === floorId))
   const topFloor = Math.max(1, floors.length - 1) * FLOOR_HEIGHT
   const shaftHeight = topFloor + 3.6
@@ -1041,14 +1078,31 @@ export function GlassElevator({ floors, floorId, quality = 'high', night = false
   const cabHalf = ELEVATOR.cabHalf
   const label = liftLabelTexture(floorIndex)
 
+  useEffect(() => {
+    if (!cab.current) return
+    const target = floorIndex * FLOOR_HEIGHT + 0.02
+    const current = cab.current.position.y
+    if (Math.abs(current - target) < 0.01) {
+      motion.current = { from: target, to: target, t: 1 }
+      return
+    }
+    motion.current = { from: current, to: target, t: 0 }
+  }, [floorIndex])
+
   useFrame((_, delta) => {
     if (!cab.current) return
     const target = floorIndex * FLOOR_HEIGHT + 0.02
-    cab.current.position.y += (target - cab.current.position.y) * Math.min(1, delta * 3.4)
+    const journey = motion.current
+    if (journey.t < 1) {
+      journey.t = Math.min(1, journey.t + Math.min(delta, 0.05) / LIFT_TRAVEL_SECONDS)
+      /* Smooth acceleration and braking, like a traction lift. */
+      const eased = journey.t * journey.t * (3 - 2 * journey.t)
+      cab.current.position.y = journey.from + (journey.to - journey.from) * eased
+    }
     /* Doors only part once the cab has settled at a landing, exactly like a
         real automatic lift, and close the moment it starts to move. */
-    const settled = Math.abs(cab.current.position.y - target) < 0.05
-    cabOpening.current += ((settled ? 1 : 0) - cabOpening.current) * Math.min(1, delta * (settled ? 2.8 : 7))
+    const settled = journey.t >= 1 && Math.abs(cab.current.position.y - target) < 0.04
+    cabOpening.current += ((settled ? 1 : 0) - cabOpening.current) * Math.min(1, delta * (settled ? 2.4 : 7))
     if (cabDoorLeft.current) cabDoorLeft.current.position.x = -0.44 - cabOpening.current * 0.5
     if (cabDoorRight.current) cabDoorRight.current.position.x = 0.44 + cabOpening.current * 0.5
   })

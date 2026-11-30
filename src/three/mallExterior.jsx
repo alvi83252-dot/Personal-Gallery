@@ -8,17 +8,20 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  CylinderGeometry,
   DoubleSide,
   Float32BufferAttribute,
+  IcosahedronGeometry,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Object3D,
+  PlaneGeometry,
   RepeatWrapping,
   SRGBColorSpace,
   SphereGeometry,
+  Vector3,
 } from 'three'
-import { FINIS } from '../data/finis.js'
-import FinisBuildings from './finisVillage.jsx'
+import { VIEWPOINT } from '../data/viewpoint.js'
 import SlidingDoors from './SlidingDoors.jsx'
 import { getNeonMaterial } from './neon.jsx'
 
@@ -313,6 +316,43 @@ const MAT = {
 
 const UNIT_BOX = new BoxGeometry(1, 1, 1)
 const UNIT_SPHERE = new SphereGeometry(0.5, 10, 8)
+const UNIT_CROWN = new IcosahedronGeometry(1, 1)
+const UNIT_TRUNK = new CylinderGeometry(0.18, 0.3, 1, 7)
+const UNIT_LEAF = new PlaneGeometry(0.26, 0.16)
+
+/* Sprite masks keep drifting leaves and snowflakes from reading as square dots. */
+function particleSprite(key, painter) {
+  if (!hasDOM) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 64
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  painter(context)
+  const texture = new CanvasTexture(canvas)
+  texture.needsUpdate = true
+  return texture
+}
+const LEAF_SPRITE = particleSprite('leaf', (context) => {
+  context.fillStyle = '#ffffff'
+  context.beginPath()
+  context.ellipse(32, 32, 22, 11, Math.PI / 5, 0, Math.PI * 2)
+  context.fill()
+  context.strokeStyle = 'rgba(0,0,0,0.35)'
+  context.lineWidth = 1.5
+  context.beginPath()
+  context.moveTo(14, 45)
+  context.lineTo(50, 19)
+  context.stroke()
+})
+const FLAKE_SPRITE = particleSprite('flake', (context) => {
+  const gradient = context.createRadialGradient(32, 32, 2, 32, 32, 30)
+  gradient.addColorStop(0, 'rgba(255,255,255,1)')
+  gradient.addColorStop(0.55, 'rgba(255,255,255,0.7)')
+  gradient.addColorStop(1, 'rgba(255,255,255,0)')
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 64, 64)
+})
 const HILL_MATERIAL = new MeshStandardMaterial({ color: '#5b7046', roughness: 1, side: DoubleSide })
 const RIDGE_MATERIAL = new MeshStandardMaterial({ color: '#7f91a2', roughness: 1, side: DoubleSide })
 
@@ -352,7 +392,7 @@ const facadeSign = (name) => signTexture(`sign:${name}`, 1024, 256, (context, wi
   context.fillText(name || 'Mall', width / 2, height * 0.44)
   context.fillStyle = '#bfa878'
   context.font = '500 38px "Manrope", system-ui, sans-serif'
-  context.fillText(`${FINIS.name.toUpperCase()} · ${FINIS.county.toUpperCase()}`, width / 2, height * 0.75)
+  context.fillText(`${VIEWPOINT.name.toUpperCase()} · ${VIEWPOINT.county.toUpperCase()}`, width / 2, height * 0.75)
 })
 
 const adBoard = (variant) => signTexture(`ad:${variant}`, 512, 320, (context, width, height) => {
@@ -665,7 +705,7 @@ function EntranceDoors({ night }) {
  * Mall envelope: stone piers, a full-height glass curtain wall, the entrance
  * portal with its canopy and illuminated signage, and a proper roof.
  * ------------------------------------------------------------------------- */
-function MallEnvelope({ mallLength, floors, name, night }) {
+function MallEnvelope({ mallLength, floors, name, night, snow = false }) {
   const centerZ = mallLength / 2 - 10
   const height = Math.max(1, floors.length) * 5.2
   const backZ = mallLength - 10
@@ -807,6 +847,9 @@ function MallEnvelope({ mallLength, floors, name, night }) {
       {[-1, 1].map((side) => <mesh key={side} position={[side * 6.6, -2.35, -0.2]} material={MAT.metal} castShadow>
         <cylinderGeometry args={[0.12, 0.12, 4.4, 10]} />
       </mesh>)}
+      {snow && <mesh position={[0, 0.2, 0]} material={MAT.tint}>
+        <boxGeometry args={[15.2, 0.06, 4.6]} />
+      </mesh>}
     </group>
 
     {/* advertising light boxes flanking the entrance */}
@@ -1130,23 +1173,237 @@ function Precipitation({ kind = 'rain', count = 700 }) {
     const step = Math.min(delta, 0.05)
     for (let index = 0; index < count; index += 1) {
       const offset = index * 3
-      array[offset + 1] -= (snow ? 1.5 : 12.5) * step * (0.7 + (index % 7) * 0.09)
-      if (snow) array[offset] += Math.sin((array[offset + 1] + index) * 0.7) * step * 0.5
+      array[offset + 1] -= (snow ? 1.15 : 12.5) * step * (0.7 + (index % 7) * 0.09)
+      if (snow) {
+        array[offset] += (Math.sin((array[offset + 1] + index) * 0.7) * 0.5 + 0.9) * step
+        array[offset + 2] += Math.cos((array[offset] + index) * 0.35) * step * 0.14
+      }
       if (array[offset + 1] < 0) array[offset + 1] += 32
+      if (array[offset] > 82) array[offset] = -76
     }
     attribute.needsUpdate = true
   })
+  const snow = kind === 'snow'
   return <points ref={reference} geometry={geometry} frustumCulled={false}>
     <pointsMaterial
-      size={kind === 'snow' ? 0.085 : 0.032}
-      color={kind === 'snow' ? '#ffffff' : '#bdd6e6'}
+      map={snow ? FLAKE_SPRITE : null}
+      alphaTest={snow ? 0.03 : 0}
+      size={snow ? 0.16 : 0.032}
+      color={snow ? '#ffffff' : '#bdd6e6'}
       transparent
-      opacity={kind === 'snow' ? 0.85 : 0.5}
+      opacity={snow ? 0.92 : 0.5}
       depthWrite={false}
       sizeAttenuation
       toneMapped={false}
     />
   </points>
+}
+
+/* Drifting leaves in spring and autumn, with a soft sprite so they read as
+ * foliage rather than coloured pixels. */
+function LeafFall({ season, count = 220 }) {
+  const reference = useRef(null)
+  const palette = season === 'autumn'
+    ? ['#b8642d', '#d18a3c', '#8d4827', '#c9a24d']
+    : season === 'spring'
+      ? ['#f2c8d6', '#e7e1d2', '#b7cf8d', '#e9a8bd']
+      : ['#5d8a4c', '#7fa35c']
+  const { geometry, seeds } = useMemo(() => {
+    const random = seeded(season === 'autumn' ? 97 : 61)
+    const positions = new Float32Array(count * 3)
+    const colors = new Float32Array(count * 3)
+    const seedList = new Float32Array(count)
+    const color = new Color()
+    for (let index = 0; index < count; index += 1) {
+      positions[index * 3] = -90 + random() * 180
+      positions[index * 3 + 1] = 2 + random() * 22
+      positions[index * 3 + 2] = -128 + random() * 108
+      color.set(palette[Math.floor(random() * palette.length)])
+      colors[index * 3] = color.r
+      colors[index * 3 + 1] = color.g
+      colors[index * 3 + 2] = color.b
+      seedList[index] = random() * Math.PI * 2
+    }
+    const buffer = new BufferGeometry()
+    buffer.setAttribute('position', new Float32BufferAttribute(positions, 3))
+    buffer.setAttribute('color', new Float32BufferAttribute(colors, 3))
+    return { geometry: buffer, seeds: seedList }
+  }, [count, palette.join(':')])
+  useFrame((state, delta) => {
+    const attribute = reference.current?.geometry?.attributes?.position
+    if (!attribute) return
+    const array = attribute.array
+    const step = Math.min(delta, 0.05)
+    const time = state.clock.elapsedTime
+    for (let index = 0; index < count; index += 1) {
+      const offset = index * 3
+      array[offset + 1] -= (0.55 + (index % 5) * 0.1) * step
+      array[offset] += Math.sin(time * 0.8 + seeds[index]) * step * 0.7
+      array[offset + 2] += Math.cos(time * 0.5 + seeds[index]) * step * 0.18
+      if (array[offset + 1] < 0.1) {
+        array[offset + 1] = 20 + (index % 9)
+        array[offset] = -90 + ((index * 37) % 180)
+      }
+    }
+    attribute.needsUpdate = true
+  })
+  if (season === 'winter') return null
+  return <points ref={reference} geometry={geometry} frustumCulled={false}>
+    <pointsMaterial map={LEAF_SPRITE} alphaTest={0.35} size={0.34} sizeAttenuation vertexColors transparent opacity={0.95} depthWrite={false} toneMapped={false} />
+  </points>
+}
+
+/* A beech hanger: trunks, layered crowns and a carpet of fallen leaves. The
+ * whole grove is instanced, so the extra realism costs three draw calls. */
+function BeechGrove({ season, snow = false, quality = 'high' }) {
+  const crownColor = season === 'autumn'
+    ? ['#a85a2c', '#c47b35', '#8b4b29', '#d0a04a']
+    : season === 'winter'
+      ? ['#6d6659', '#7b7467', '#5d574d']
+      : season === 'spring'
+        ? ['#5f8f4f', '#7aa55b', '#4f7f47', '#b8c98c']
+        : ['#38613a', '#4c7844', '#2c5232', '#60874d']
+  const { trunks, crowns, litter, snowCaps } = useMemo(() => {
+    const random = seeded(143)
+    const trunkItems = []
+    const crownItems = []
+    const litterItems = []
+    const snowItems = []
+    for (let clump = 0; clump < (quality === 'low' ? 3 : 6); clump += 1) {
+      const baseX = -180 + clump * 65 + (random() - 0.5) * 24
+      const baseZ = -126 - (clump % 3) * 24 - random() * 18
+      for (let tree = 0; tree < 4; tree += 1) {
+        const x = baseX + (random() - 0.5) * 26
+        const z = baseZ + (random() - 0.5) * 18
+        const scale = 0.9 + random() * 0.9
+        const height = 7.5 * scale
+        trunkItems.push({ x, y: height / 2 - 0.2, z, sx: scale, sy: height, sz: scale, color: '#6c5b45' })
+        for (let blob = 0; blob < 4; blob += 1) {
+          crownItems.push({
+            x: x + (random() - 0.5) * 5 * scale,
+            y: height - 0.8 + random() * 2.6 * scale,
+            z: z + (random() - 0.5) * 5 * scale,
+            sx: (2.1 + random() * 1.4) * scale,
+            sy: (1.5 + random() * 1.1) * scale,
+            sz: (2.1 + random() * 1.4) * scale,
+            color: crownColor[Math.floor(random() * crownColor.length)],
+          })
+        }
+        for (let leaf = 0; leaf < 8; leaf += 1) {
+          litterItems.push({
+            x: x + (random() - 0.5) * 9,
+            y: -0.23,
+            z: z + (random() - 0.5) * 9,
+            rx: -Math.PI / 2,
+            ry: random() * Math.PI,
+            sx: 0.8 + random() * 0.7,
+            sz: 0.8 + random() * 0.7,
+            color: season === 'winter' ? '#e7ecec' : season === 'spring' ? '#e7d5c2' : crownColor[Math.floor(random() * crownColor.length)],
+          })
+        }
+        if (snow) snowItems.push({ x, y: height + 1.1, z, sx: 2.6 * scale, sy: 0.35, sz: 2.3 * scale, color: '#f6fafc' })
+      }
+    }
+    return { trunks: trunkItems, crowns: crownItems, litter: litterItems, snowCaps: snowItems }
+  }, [crownColor.join(':'), quality, snow, season])
+  const leafMaterial = useMemo(() => new MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, side: DoubleSide }), [])
+  return <group>
+    <Instances items={trunks} geometry={UNIT_TRUNK} material={MAT.tint} castShadow />
+    <Instances items={crowns} geometry={UNIT_CROWN} material={MAT.tint} castShadow />
+    <Instances items={litter} geometry={UNIT_LEAF} material={leafMaterial} />
+    {snow && <Instances items={snowCaps} geometry={UNIT_SPHERE} material={MAT.tint} />}
+  </group>
+}
+
+/* Chalk grassland: hundreds of small blades in one instanced mesh. */
+function GrassTufts({ season, count = 420 }) {
+  const items = useMemo(() => {
+    const random = seeded(211)
+    const palette = season === 'winter' ? ['#b9b59d', '#a8ab94'] : season === 'autumn' ? ['#a99157', '#8e8246', '#c2a563'] : ['#7d9a55', '#94a861', '#6e8b4d']
+    return Array.from({ length: count }, () => ({
+      x: -150 + random() * 300,
+      y: -0.2,
+      z: -32 - random() * 150,
+      sx: 0.7 + random() * 0.8,
+      sy: 0.7 + random() * 0.9,
+      sz: 0.7 + random() * 0.8,
+      ry: random() * Math.PI,
+      color: palette[Math.floor(random() * palette.length)],
+    }))
+  }, [count, season])
+  const geometry = useMemo(() => new CylinderGeometry(0.025, 0.07, 0.6, 3), [])
+  return <Instances items={items} geometry={geometry} material={MAT.tint} />
+}
+
+/* The two landmarks that make the view unmistakably the Chilterns: the Coombe
+ * Hill monument and the chalk cone of Ivinghoe Beacon. */
+function ChilternLandmarks({ snow = false }) {
+  return <group>
+    <mesh position={[-152, -2, -222]} scale={[74, 15, 74]} material={MAT.grass} receiveShadow>
+      <sphereGeometry args={[1, 28, 14]} />
+    </mesh>
+    <group position={[-152, 12.4, -222]}>
+      <mesh position={[0, 0.5, 0]} material={MAT.stone}>
+        <boxGeometry args={[7.4, 1.1, 7.4]} />
+      </mesh>
+      <mesh position={[0, 2.1, 0]} material={MAT.stone}>
+        <boxGeometry args={[5.2, 2.4, 5.2]} />
+      </mesh>
+      <mesh position={[0, 10.5, 0]} material={MAT.stone}>
+        <cylinderGeometry args={[1.05, 1.45, 14, 12]} />
+      </mesh>
+      <mesh position={[0, 17.8, 0]} material={MAT.stone}>
+        <cylinderGeometry args={[1.5, 1.1, 0.8, 12]} />
+      </mesh>
+      <mesh position={[0, 18.8, 0]} material={MAT.stone}>
+        <sphereGeometry args={[0.65, 12, 8]} />
+      </mesh>
+      {snow && <mesh position={[0, 19.4, 0]} material={MAT.tint}>
+        <sphereGeometry args={[0.7, 12, 8]} />
+      </mesh>}
+    </group>
+    <mesh position={[192, -3, -264]} scale={[68, 32, 68]} material={MAT.grass} receiveShadow>
+      <sphereGeometry args={[1, 30, 16]} />
+    </mesh>
+    <mesh position={[192, 24, -264]} material={MAT.stone}>
+      <cylinderGeometry args={[6, 12, 8, 22]} />
+    </mesh>
+    <group position={[192, 31, -264]}>
+      <mesh position={[0, 0.8, 0]} material={MAT.stone}>
+        <cylinderGeometry args={[0.85, 0.95, 1.6, 10]} />
+      </mesh>
+      <mesh position={[0, 2.2, 0]} material={MAT.frame}>
+        <cylinderGeometry args={[0.7, 0.7, 2.2, 10]} />
+      </mesh>
+      {snow && <mesh position={[0, 3.4, 0]} material={MAT.tint}>
+        <sphereGeometry args={[0.9, 10, 6]} />
+      </mesh>}
+    </group>
+  </group>
+}
+
+/* Wet snow lying on the canopy, planters and benches. */
+function SnowCaps() {
+  return <group>
+    <mesh position={[0, 5.14, MALL_FRONT_Z - 2.2]} material={MAT.lightStrip}>
+      <boxGeometry args={[15.3, 0.07, 4.55]} />
+    </mesh>
+    {[-9.4, 9.4].map((x) => <mesh key={`bed-snow-${x}`} position={[x, 0.58, -19.4]} material={MAT.tint}>
+      <boxGeometry args={[4.25, 0.06, 4.25]} />
+    </mesh>)}
+    {[-6.2, 6.2].map((x) => <mesh key={`bench-snow-${x}`} position={[x, 0.72, -24.6]} material={MAT.tint}>
+      <boxGeometry args={[1.85, 0.04, 0.51]} />
+    </mesh>)}
+    <mesh position={[-13.6, 0.1, -24.4]} rotation={[-Math.PI / 2, 0, 0]} material={MAT.tint}>
+      <planeGeometry args={[1.7, 0.9]} />
+    </mesh>
+    <mesh position={[16.4, 0.3, -18.4]} rotation={[-Math.PI / 2, 0, 0]} material={MAT.tint}>
+      <planeGeometry args={[3.4, 3.4]} />
+    </mesh>
+    {[-18, -12, -6, 6, 12, 18].map((x) => <mesh key={`bollard-snow-${x}`} position={[x, 1.1, -38.4]} material={MAT.tint}>
+      <cylinderGeometry args={[0.16, 0.2, 0.06, 10]} />
+    </mesh>)}
+  </group>
 }
 
 /* ---------------------------------------------------------------------------
@@ -1220,10 +1477,40 @@ void main() {
 const SKY_FRAGMENT = `
 uniform vec3 topColor;
 uniform vec3 horizonColor;
+uniform vec3 sunColor;
+uniform vec3 sunDirection;
+uniform float sunGlow;
+uniform float cloudiness;
 varying vec3 vWorld;
+
+float cloudNoise(vec2 p) {
+  return sin(p.x * 1.7 + sin(p.y * 0.8)) * 0.5
+    + sin(p.y * 2.3 - p.x * 0.6) * 0.3
+    + sin((p.x + p.y) * 3.7) * 0.2;
+}
+
 void main() {
-  float height = clamp(vWorld.y / 900.0, 0.0, 1.0);
-  gl_FragColor = vec4(mix(horizonColor, topColor, pow(height, 0.55)), 1.0);
+  vec3 direction = normalize(vWorld);
+  float height = clamp(direction.y, 0.0, 1.0);
+  vec3 color = mix(horizonColor, topColor, pow(height, 0.55));
+
+  /* A broad afterglow, then the disc and its halo. Low sun makes the horizon
+     blush pink and gold at both ends of the day. */
+  float sunDot = max(dot(direction, normalize(sunDirection)), 0.0);
+  float lowSun = smoothstep(0.3, 0.0, abs(direction.y)) * smoothstep(0.0, 0.35, sunDot);
+  color = mix(color, sunColor, lowSun * 0.1 * sunGlow);
+  color += sunColor * pow(sunDot, 4.0) * 0.05 * sunGlow;
+  color += sunColor * pow(sunDot, 28.0) * 0.16 * sunGlow;
+  color += sunColor * pow(sunDot, 380.0) * 0.55 * sunGlow;
+
+  /* Thin, wind-stretched cloud bands; the density follows the live weather. */
+  float flatness = smoothstep(0.02, 0.22, direction.y);
+  vec2 cloudUv = direction.xz / max(0.09, direction.y + 0.16);
+  float cloud = smoothstep(0.25, 0.95, cloudNoise(cloudUv * 1.15) * 0.5 + 0.5);
+  vec3 cloudTint = mix(horizonColor, sunColor, 0.24);
+  color = mix(color, cloudTint * (0.72 + height * 0.55), cloud * flatness * cloudiness * 0.55);
+
+  gl_FragColor = vec4(color, 1.0);
 }
 `
 
@@ -1231,7 +1518,11 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
   const uniforms = useMemo(() => ({
     topColor: { value: new Color(sky.skyTop) },
     horizonColor: { value: new Color(sky.skyHorizon) },
-  }), [sky.skyTop, sky.skyHorizon])
+    sunColor: { value: new Color(sky.sunColor || '#fff1d6') },
+    sunDirection: { value: new Vector3(...(sky.sunPosition || [8, 26, 12])).normalize() },
+    sunGlow: { value: sky.phase === 'dawn' || sky.phase === 'golden' || sky.phase === 'dusk' ? 0.95 : sky.phase === 'night' ? 0.16 : 0.45 },
+    cloudiness: { value: Math.max(0.2, Math.min(0.9, weather?.cloudCover ?? 0.3)) },
+  }), [sky.skyTop, sky.skyHorizon, sky.sunColor, sky.sunPosition?.join(':'), sky.phase, weather?.cloudCover])
 
   const night = sky.phase === 'night'
   const high = quality === 'high'
@@ -1256,25 +1547,13 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     return material
   }, [season])
   const precipitationKind = weather && (weather.kind === 'snow' || weather.kind === 'storm' || weather.kind === 'rain') ? (weather.kind === 'snow' ? 'snow' : 'rain') : null
-  const villageCount = quality === 'low' ? 16 : quality === 'medium' ? 30 : 46
-
-  const village = useMemo(() => {
-    const random = seeded(19)
-    const set = []
-    for (let index = 0; index < villageCount; index += 1) {
-      const side = index % 2 === 0 ? -1 : 1
-      set.push({
-        position: [side * (30 + random() * 130), 0, -58 - random() * 62],
-        scale: 0.8 + random() * 0.9,
-        variety: random() > 0.68 ? 1 : 0,
-      })
-    }
-    const haystacks = Array.from({ length: high ? 6 : 3 }, (_, index) => ({
-      position: [(index % 2 ? 1 : -1) * (84 + index * 14), 0, -112 - index * 9],
-      rotation: random() * Math.PI,
-    }))
-    return { trees: set, haystacks }
-  }, [high, villageCount])
+  const snowy = season === 'winter' || weather?.kind === 'snow'
+  const snowfall = precipitationKind === 'snow' || (season === 'winter' && !precipitationKind)
+  const chalkMaterial = useMemo(() => {
+    const material = HILL_MATERIAL.clone()
+    material.color.set(season === 'winter' ? '#cfd8d2' : season === 'autumn' ? '#8f8054' : '#93a07c')
+    return material
+  }, [season])
 
   return <group>
     <mesh scale={[-1, 1, 1]} renderOrder={-2} frustumCulled={false}>
@@ -1304,35 +1583,22 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {hillRing({ inner: 210, outer: 760, seed: 5, base: -1, height: 46, color: hillsMaterial })}
     {hillRing({ inner: 620, outer: 1180, seed: 17, base: 4, height: 105, color: RIDGE_MATERIAL, segments: 68, rings: 6 })}
 
-    {/* the Crișul Negru and its bank */}
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-208, -0.16, 20]} material={MAT.water}>
-      <planeGeometry args={[24, 520]} />
-    </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-228, -0.2, 20]} material={tiled(`river-bank-${season || 'summer'}`, grassMaterial, 6, 120)}>
-      <planeGeometry args={[14, 520]} />
-    </mesh>
+    {/* the chalk escarpment and the two landmark hills beyond the site */}
+    {hillRing({ inner: 520, outer: 1150, seed: 23, base: 2, height: 58, color: chalkMaterial, segments: 76, rings: 7 })}
+    <ChilternLandmarks snow={snowy} />
+    <BeechGrove season={season} snow={snowy} quality={quality} />
+    <GrassTufts season={season} count={quality === 'low' ? 140 : quality === 'medium' ? 280 : 460} />
+    {season !== 'winter' && <LeafFall season={season} count={quality === 'low' ? 80 : quality === 'medium' ? 160 : 260} />}
+    {snowy && quality !== 'low' && <SnowCaps />}
 
     <Road />
     <CarPark night={night} quality={quality} />
     <Forecourt quality={quality} night={night} season={season} />
-    {precipitationKind && quality !== 'low' && <Precipitation kind={precipitationKind} count={quality === 'high' ? 900 : 450} />}
-    {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={night} />}
+    {snowfall && quality !== 'low' && <Precipitation kind="snow" count={quality === 'high' ? 1200 : 600} />}
+    {precipitationKind === 'rain' && quality !== 'low' && <Precipitation kind="rain" count={quality === 'high' ? 900 : 450} />}
+    {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={night} snow={snowy} />}
 
     <PylonSign mallName={project?.name} night={night} />
-
-    <FinisBuildings mallLength={mallLength} quality={quality} />
-    {village.trees.map((tree, index) => <Prop key={`tree-${index}`}><Tree {...tree} /></Prop>)}
-    {village.haystacks.map((stack, index) => <Prop key={`hay-${index}`}><Haystack {...stack} /></Prop>)}
-
-    {/* orchard fence beyond the car park */}
-    {high && Array.from({ length: 26 }, (_, index) => {
-      const x = -186 + index * 14.5
-      return <group key={`post-${index}`} position={[x, 0, -112 - (index % 3) * 4]}>
-        <mesh position={[0, 0.6, 0]} material={MAT.wood} castShadow>
-          <boxGeometry args={[0.1, 1.2, 0.1]} />
-        </mesh>
-      </group>
-    })}
 
     <Car position={[-21, 0, ROAD_Z - 2.4]} rotation={Math.PI / 2} color="#8c9298" night={night} />
     <Car position={[26, 0, ROAD_Z + 2.4]} rotation={-Math.PI / 2} color="#5f6a63" night={night} />
