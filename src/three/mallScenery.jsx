@@ -300,7 +300,7 @@ const HIT_GEOMETRY = new BoxGeometry(1.42, HIT_HEIGHT, 0.32)
 const HIT_MATERIAL = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
 const SELECT_MATERIAL = new MeshBasicMaterial({ color: '#f0c780', transparent: true, opacity: 0.55, wireframe: true })
 
-function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerHitTarget, onOpenPhoto }) {
+function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerHitTarget, registerPhotoTarget = null, onOpenPhoto }) {
   const woodRef = useRef(null)
   const metalRef = useRef(null)
   const tagRef = useRef(null)
@@ -379,12 +379,14 @@ function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerH
       <boxGeometry args={[1.46, HIT_HEIGHT, 0.94]} />
     </mesh>}
     {entries.map((entry) => entry.panels.map((panel) => (
-      <Suspense key={`${entry.id}-${panel.display.id}`} fallback={null}>
-        <DisplayImage
+      <SceneAssetBoundary key={`${entry.id}-${panel.display.id}`} fallback={<MissingDisplay position={[entry.x, SHELF_BASE_Y, entry.z]} slot={panel.slot} />}>
+        <Suspense fallback={null}>
+          <DisplayImage
           display={panel.display}
           image={panel.image}
           slot={panel.slot}
           position={[entry.x, SHELF_BASE_Y, entry.z]}
+          registerPhotoTarget={registerPhotoTarget}
           onOpen={onOpenPhoto ? () => onOpenPhoto({
             src: panel.image.src,
             name: panel.image.name,
@@ -394,8 +396,9 @@ function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerH
             startDate: panel.display.startDate,
             endDate: panel.display.endDate,
           }) : null}
-        />
-      </Suspense>
+          />
+        </Suspense>
+      </SceneAssetBoundary>
     )))}
   </>
 }
@@ -428,8 +431,32 @@ export function getShelfPanelPosition(slot) {
 /* One fixed panel size for every shelf, so a wide phone snapshot and a tall
  * studio poster both land as the same tidy panel. The texture is cropped from
  * the centre (the CSS equivalent of object-fit: cover) rather than squashed. */
-export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, onOpen = null }) {
+function MissingDisplay({ position, slot = 0 }) {
+  const [panelX, panelY, panelZ] = getShelfPanelPosition(slot)
+  return <group position={position}>
+    <group position={[panelX, panelY, panelZ]}>
+      <mesh material={MAT.frame}><boxGeometry args={[PANEL_FRAME_WIDTH, PANEL_FRAME_HEIGHT, 0.028]} /></mesh>
+      <mesh position={[0, 0, 0.018]} material={MAT.dark}><boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} /></mesh>
+      <mesh position={[0, 0, 0.026]}><planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} /><meshStandardMaterial color="#d9d3c4" roughness={0.9} /></mesh>
+      <mesh position={[0, 0.03, 0.028]}><planeGeometry args={[PANEL_WIDTH * 0.52, 0.014]} /><meshBasicMaterial color="#a49c8b" /></mesh>
+      <mesh position={[0, -0.02, 0.028]}><planeGeometry args={[PANEL_WIDTH * 0.3, 0.01]} /><meshBasicMaterial color="#b6ae9d" /></mesh>
+    </group>
+  </group>
+}
+
+export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, onOpen = null, registerPhotoTarget = null }) {
   const texture = useLoader(TextureLoader, image.src)
+  const photoRef = useRef(null)
+  useLayoutEffect(() => {
+    const mesh = photoRef.current
+    if (!mesh) return
+    mesh.userData.photoName = image.name || 'Scheduled photo'
+    mesh.userData.onOpen = onOpen || null
+  })
+  useEffect(() => {
+    if (!registerPhotoTarget || !photoRef.current) return undefined
+    return registerPhotoTarget(photoRef.current)
+  }, [registerPhotoTarget])
   const imageAspect = (image.width || 1) / (image.height || 1)
   const [panelX, panelY, panelZ] = getShelfPanelPosition(slot)
   useEffect(() => {
@@ -458,6 +485,7 @@ export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, o
         <boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} />
       </mesh>
       <mesh
+        ref={photoRef}
         position={[0, 0, 0.025]}
         onClick={(event) => { event.stopPropagation(); onOpen?.() }}
         onPointerOver={(event) => { if (!onOpen) return; event.stopPropagation(); document.body.style.cursor = 'zoom-in' }}
@@ -529,7 +557,7 @@ export function ShopSign({ name, accent, subtitle, width = 5.4 }) {
  * A shop: marble floor, glazed storefront on the corridor side, lit interior
  * ceiling, and instanced shelving.
  * ------------------------------------------------------------------------- */
-export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, onHoverShelf, registerHitTarget, displaysByShelf, imagesById, quality, showCeiling = true, onOpenPhoto = null, onPickWall = null }) {
+export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, onHoverShelf, registerHitTarget, registerPhotoTarget = null, displaysByShelf, imagesById, quality, showCeiling = true, onOpenPhoto = null, onPickWall = null }) {
   const depth = shopDepth(shop)
   const halfDepth = depth / 2
   const shopIndex = project.shops.findIndex((item) => item.id === shop.id)
@@ -723,6 +751,7 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
       onSelect={onSelectShelf}
       onHover={onHoverShelf}
       registerHitTarget={registerHitTarget}
+      registerPhotoTarget={registerPhotoTarget}
       onOpenPhoto={onOpenPhoto}
     />
   </group>

@@ -11,6 +11,7 @@ import { SHELF_SLOT_COUNT, firstFreeSlot, getTakenSlots, normalizeSlot } from '.
 import { learnFromSchedule, learnFromWallpaper, loadProfile, recommend, saveProfile } from '../services/preferencesStore.js'
 import MallAssistant from '../components/MallAssistant.jsx'
 import PhotoViewer from '../components/PhotoViewer.jsx'
+import MusicControl from '../components/MusicControl.jsx'
 import { FLOOR_HEIGHT, MALL_ROW_DEPTH, getAisleLocalZ, getEscalatorBottomZ, getEscalatorTopZ, getShelfLocalX, getShelfWorldPosition, getShopWorldPosition } from './mallLayout.js'
 import { AtriumGarden, DirectoryTotems, ELEVATOR, GlassElevator, MallShell, SHOP_ENTRY_HALF_WIDTH, SPAWN_Z, Shop, preloadMallAssets, shopDepth } from './mallScenery.jsx'
 import { WALLPAPERS, WALL_SURFACES, FLOOR_FINISHES, applyWallFinish, countWallOverrides, getFloorFinish, getWallFinishId, getWallpaperPreview } from '../data/wallpapers.js'
@@ -20,6 +21,7 @@ import { SKY_MODES, formatSunTime, getSkyState, loadSkyLocation, saveSkyLocation
 import MallExterior from './mallExterior.jsx'
 import MallInterior from './mallInterior.jsx'
 import { GRAPHICS_PRESETS, GRAPHICS_PRESET_ORDER, detectGraphicsPreset, getGraphicsPreset, loadGraphicsPreset, saveGraphicsPreset } from '../services/graphicsSettings.js'
+import { loadView, saveView } from '../services/viewStore.js'
 
 const shelfId = (shop, aisle, shelf) => `${shop.id}-aisle-${aisle.number}-shelf-${shelf.number}`
 const localDateInputValue = () => {
@@ -118,23 +120,30 @@ function ArchitecturalCamera({ baseHeight, mallLength, viewRef, resetKey, topY }
  * First-person + orbit scene. Keeps the walk simulation, destination routing
  * and shelf raycasting; the mall geometry itself lives in mallScenery.jsx.
  * ------------------------------------------------------------------------- */
-function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onInteract, onPointerLockError, onNavigationComplete, hiddenShops, mode, floorId, cameraResetToken, destination, destinationToken, displaysByShelf, imagesById, onPointerLockChange, onContextLost, quality, walkInput, sky, onOpenPhoto = null, suppressPointerLock = null, onPickWall = null, onElevatorArrive = null }) {
+function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onInteract, onPointerLockError, onNavigationComplete, hiddenShops, mode, floorId, cameraResetToken, destination, destinationToken, displaysByShelf, imagesById, onPointerLockChange, onContextLost, quality, walkInput, sky, onOpenPhoto = null, onHoverPhoto = null, initialView = null, onViewChange = null, suppressPointerLock = null, onPickWall = null, onElevatorArrive = null }) {
   const { camera, gl, raycaster } = useThree()
   const keys = useRef({})
-  const rotation = useRef({ yaw: 0, pitch: 0 })
-  const movement = useRef([0, 1.7, SPAWN_Z])
+  const rotation = useRef({
+    yaw: Number.isFinite(initialView?.walk?.yaw) ? initialView.walk.yaw : 0,
+    pitch: Number.isFinite(initialView?.walk?.pitch) ? initialView.walk.pitch : 0,
+  })
+  const movement = useRef(Array.isArray(initialView?.walk?.position) ? [...initialView.walk.position] : [0, 1.7, SPAWN_Z])
   const velocity = useRef([0, 0, 0])
   const verticalSpeed = useRef(0)
   const hoveredShelf = useRef(null)
+  const hoveredPhoto = useRef(null)
   const route = useRef([])
   const hitTargets = useRef([])
+  const photoTargets = useRef([])
   const raycastElapsed = useRef(0)
   const raycastCenter = useMemo(() => new Vector2(0, 0), [])
   const mallViewDepth = useRef(0)
   const ride = useRef(null)
   const skipReset = useRef(false)
   /* Last architectural orbit view, restored when the user switches back. */
-  const savedEditView = useRef(null)
+  const savedEditView = useRef(initialView?.orbit
+    ? { position: [...initialView.orbit.position], target: [...initialView.orbit.target] }
+    : null)
   const seenResetToken = useRef(cameraResetToken)
   const coarsePointer = useMemo(() => window.matchMedia?.('(pointer: coarse)')?.matches ?? false, [])
   const registerHitTarget = useCallback((object) => {
@@ -144,10 +153,22 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       hitTargets.current = hitTargets.current.filter((item) => item !== object)
     }
   }, [])
+  const registerPhotoTarget = useCallback((object) => {
+    if (!object) return undefined
+    photoTargets.current = [...photoTargets.current, object]
+    return () => {
+      photoTargets.current = photoTargets.current.filter((item) => item !== object)
+    }
+  }, [])
   const baseHeight = useMemo(
     () => mode === 'outside' ? 0 : Math.max(0, (project.floors || []).findIndex((floor) => floor.id === floorId)) * FLOOR_HEIGHT,
     [project.floors, floorId, mode],
   )
+  useEffect(() => {
+    if (mode === 'walk') return
+    hoveredPhoto.current = null
+    onHoverPhoto?.(null)
+  }, [mode, onHoverPhoto])
   const maxDepth = Math.max(MALL_ROW_DEPTH, ...project.shops.map((shop) => getShopWorldPosition(project, shop)[2] + shopDepth(shop) / 2))
   mallViewDepth.current = maxDepth
   const floorShops = project.shops.filter((shop) => getShopWorldPosition(project, shop)[1] === baseHeight)
@@ -173,6 +194,21 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     if (skipReset.current) {
       skipReset.current = false
       return
+    }
+    /* A fresh mount (token 0) keeps the saved spot instead of snapping back to
+     * the entrance. Any mode switch or reset increments the token. */
+    if (cameraResetToken === 0) {
+      if ((mode === 'walk' || mode === 'outside') && initialView?.walk) {
+        velocity.current = [0, 0, 0]
+        verticalSpeed.current = 0
+        camera.position.set(...movement.current)
+        camera.rotation.order = 'YXZ'
+        camera.rotation.y = rotation.current.yaw
+        camera.rotation.x = rotation.current.pitch
+        camera.updateMatrixWorld()
+        return
+      }
+      if (mode === 'editor' && savedEditView.current) return
     }
     if (mode === 'walk') {
       movement.current = [0, baseHeight + 1.7, SPAWN_Z]
@@ -227,7 +263,12 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
         event.preventDefault()
       }
       if (event.code === 'KeyE' && mode === 'walk') {
-        if (hoveredShelf.current) onInteract(hoveredShelf.current)
+        if (hoveredPhoto.current) {
+          const open = hoveredPhoto.current.userData.onOpen
+          hoveredPhoto.current = null
+          onHoverPhoto?.(null)
+          open?.()
+        } else if (hoveredShelf.current) onInteract(hoveredShelf.current)
         else if (Math.hypot(movement.current[0] - ELEVATOR.x, movement.current[2] - ELEVATOR.z) < 3.4) startElevatorRide()
       }
     }
@@ -238,6 +279,14 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       rotation.current.pitch = Math.max(-1.3, Math.min(1.3, rotation.current.pitch - event.movementY * 0.002))
     }
     const requestLock = (event) => {
+      /* A centred poster takes priority over grabbing the mouse. */
+      if (hoveredPhoto.current) {
+        const open = hoveredPhoto.current.userData.onOpen
+        hoveredPhoto.current = null
+        onHoverPhoto?.(null)
+        open?.()
+        return
+      }
       if (mode !== 'editor' && !coarsePointer && !(suppressPointerLock?.current && Date.now() - suppressPointerLock.current < 500) && !event.target.closest('button, input, aside, header')) {
         try {
           gl.domElement.requestPointerLock?.()?.catch(onPointerLockError)
@@ -303,7 +352,7 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       document.removeEventListener('pointerlockchange', lockChange)
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock?.()
     }
-  }, [gl, mode, baseHeight, coarsePointer, onInteract, onHoverShelf, onPointerLockChange, onPointerLockError, onNavigationComplete, suppressPointerLock, startElevatorRide])
+  }, [gl, mode, baseHeight, coarsePointer, onInteract, onHoverShelf, onHoverPhoto, onPointerLockChange, onPointerLockError, onNavigationComplete, suppressPointerLock, startElevatorRide])
 
   useFrame((_, delta) => {
     if (mode === 'editor') return
@@ -433,6 +482,14 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     if (raycastElapsed.current >= 0.08) {
       raycastElapsed.current = 0
       raycaster.setFromCamera(raycastCenter, camera)
+      /* A poster within arm's reach is what the reticle is on. The mesh is the
+       * stable key: its onOpen handler is rebuilt on every parent render. */
+      const photoHit = raycaster.intersectObjects(photoTargets.current, false)[0]
+      const photoMesh = photoHit && photoHit.distance < 4.6 && photoHit.object?.userData?.onOpen ? photoHit.object : null
+      if (photoMesh !== hoveredPhoto.current) {
+        hoveredPhoto.current = photoMesh
+        onHoverPhoto?.(photoMesh ? photoMesh.userData.photoName || 'Scheduled photo' : null)
+      }
       const hit = raycaster.intersectObjects(hitTargets.current, false)[0]
       const info = hit ? (hit.object.userData.shelfInfos ? hit.object.userData.shelfInfos[hit.instanceId] : null) : null
       if ((info?.id || null) !== (hoveredShelf.current?.id || null)) {
@@ -440,6 +497,24 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
         onHoverShelf(info || null)
       }
     }
+  })
+
+  /* Persist the current spot a few times a minute so a refresh lands here. */
+  const viewSaveElapsed = useRef(0)
+  useFrame((_, delta) => {
+    if (!onViewChange) return
+    viewSaveElapsed.current += delta
+    if (viewSaveElapsed.current < 1.2) return
+    viewSaveElapsed.current = 0
+    if (mode === 'editor') {
+      if (savedEditView.current) onViewChange({ mode, floorId, orbit: savedEditView.current })
+      return
+    }
+    onViewChange({
+      mode,
+      floorId,
+      walk: { position: [...movement.current], yaw: rotation.current.yaw, pitch: rotation.current.pitch },
+    })
   })
 
   const shops = project.shops || []
@@ -531,6 +606,7 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       onSelectShelf={onSelectShelf}
       onHoverShelf={(target) => { hoveredShelf.current = target; onHoverShelf(target) }}
       registerHitTarget={registerHitTarget}
+      registerPhotoTarget={registerPhotoTarget}
       displaysByShelf={displaysByShelf}
       imagesById={imagesById}
       quality={quality}
@@ -832,22 +908,38 @@ function ShelfWelcomeModal({ project, target, onPlace, onEdit, onClose }) {
 }
 
 export default function MallEditor({ project, onBack, onUpdate }) {
-  const [selected, setSelected] = useState(null)
-  const [mode, setMode] = useState('walk')
+  const restoredView = useMemo(() => loadView(project.id), [project.id])
+  const restoredSelection = useMemo(() => {
+    if (!restoredView?.selectedShelfId) return null
+    const location = getScheduleLocation(project, restoredView.selectedShelfId)
+    return location ? {
+      id: location.shelf.id,
+      shopId: location.shop.id,
+      shopName: location.shop.name,
+      aisleNumber: location.aisle.number,
+      shelfNumber: location.shelf.number,
+    } : null
+  }, [project, restoredView])
+  const [selected, setSelected] = useState(restoredSelection)
+  const [mode, setMode] = useState(() => restoredView?.mode || 'walk')
   const [managerView, setManagerView] = useState(false)
   const [leftOpen, setLeftOpen] = useState(false)
-  const [rightOpen, setRightOpen] = useState(false)
+  const [rightOpen, setRightOpen] = useState(Boolean(restoredSelection))
   const [hiddenShops, setHiddenShops] = useState([])
   const [activeDate, setActiveDate] = useState(localDateInputValue)
   const [comparisonDate, setComparisonDate] = useState(localDateInputValue)
   const [followingToday, setFollowingToday] = useState(true)
   const [cameraResetToken, setCameraResetToken] = useState(0)
   const [directoryQuery, setDirectoryQuery] = useState('')
-  const [activeFloorId, setActiveFloorId] = useState(project.floors?.[0]?.id || 'floor-1')
+  const [activeFloorId, setActiveFloorId] = useState(() => {
+    const savedFloorId = restoredView?.floorId
+    return project.floors?.some((floor) => floor.id === savedFloorId) ? savedFloorId : project.floors?.[0]?.id || 'floor-1'
+  })
   const [directoryShelfId, setDirectoryShelfId] = useState(project.shops?.[0]?.aisles?.[0]?.shelves?.[0]?.id || '')
   const [destinationToken, setDestinationToken] = useState(0)
   const [destination, setDestination] = useState(null)
   const [hoveredShelf, setHoveredShelf] = useState(null)
+  const [hoveredPhotoName, setHoveredPhotoName] = useState(null)
   const [pointerLocked, setPointerLocked] = useState(false)
   const [pointerLockError, setPointerLockError] = useState('')
   const [navigatingTo, setNavigatingTo] = useState('')
@@ -869,6 +961,11 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   const [photoViewer, setPhotoViewer] = useState(null)
   const [wallTarget, setWallTarget] = useState('all')
   const photoClickRef = useRef(0)
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
+  const handleViewChange = useCallback((view) => {
+    saveView(project.id, { ...view, selectedShelfId: selectedRef.current?.id || null })
+  }, [project.id])
   const walkInput = useRef({ forward: 0, side: 0 })
   const [quality, setQuality] = useState(() => loadGraphicsPreset() || detectGraphicsPreset())
   const graphics = getGraphicsPreset(quality)
@@ -1438,7 +1535,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
         </details>
       </aside>}
       <main className="viewport-column">
-        <div className="viewport-toolbar"><div className="viewport-breadcrumb"><span>{activeFloor.name}</span><ChevronRight size={13} /><b>{selected ? selected.shopName : 'Mall'}</b>{selected && <><ChevronRight size={13} /><b>Aisle {selected.aisleNumber}</b></>}</div><div className="viewport-tools">{!leftOpen && <button className="toolbar-icon" onClick={() => { setLeftOpen(true); setRightOpen(false) }} title="Find a destination"><Layers3 size={16} /></button>}{!rightOpen && <button className="toolbar-icon" onClick={() => { setRightOpen(true); setLeftOpen(false) }} title={selected ? 'Shelf details' : 'Mall overview'}><Settings2 size={16} /></button>}<span className="viewport-divider" /><button className="viewport-icon" title="Customise the mall — wallpapers, shops, shelving" aria-label="Customise the mall" onClick={() => { setSelected(null); setManagerView(false); setRightOpen(true); setLeftOpen(false) }}><Palette size={16} /></button><button className="viewport-icon" title="Reset view" onClick={() => { setDestination(null); setCameraResetToken((value) => value + 1); setMode('walk') }}><RotateCcw size={15} /></button><span className="viewport-divider" /><div className="graphics-menu-wrap"><button className={`viewport-icon${graphicsOpen ? ' viewport-icon-active' : ''}`} title={`Graphics: ${graphics.label}`} aria-label="Graphics settings" aria-expanded={graphicsOpen} onClick={() => setGraphicsOpen((open) => !open)}><Gauge size={16} /></button>{graphicsOpen && <div className="graphics-menu" role="dialog" aria-label="Graphics settings"><div className="graphics-menu-head"><span className="eyebrow">GRAPHICS</span><b>{graphics.label} quality</b></div><div className="graphics-options">{GRAPHICS_PRESET_ORDER.map((presetId) => {
+        <div className="viewport-toolbar"><div className="viewport-breadcrumb"><span>{activeFloor.name}</span><ChevronRight size={13} /><b>{selected ? selected.shopName : 'Mall'}</b>{selected && <><ChevronRight size={13} /><b>Aisle {selected.aisleNumber}</b></>}</div><div className="viewport-tools">{!leftOpen && <button className="toolbar-icon" onClick={() => { setLeftOpen(true); setRightOpen(false) }} title="Find a destination"><Layers3 size={16} /></button>}{!rightOpen && <button className="toolbar-icon" onClick={() => { setRightOpen(true); setLeftOpen(false) }} title={selected ? 'Shelf details' : 'Mall overview'}><Settings2 size={16} /></button>}<span className="viewport-divider" /><button className="viewport-icon" title="Customise the mall — wallpapers, shops, shelving" aria-label="Customise the mall" onClick={() => { setSelected(null); setManagerView(false); setRightOpen(true); setLeftOpen(false) }}><Palette size={16} /></button><button className="viewport-icon" title="Reset view" onClick={() => { setDestination(null); setCameraResetToken((value) => value + 1); setMode('walk') }}><RotateCcw size={15} /></button><MusicControl /><span className="viewport-divider" /><div className="graphics-menu-wrap"><button className={`viewport-icon${graphicsOpen ? ' viewport-icon-active' : ''}`} title={`Graphics: ${graphics.label}`} aria-label="Graphics settings" aria-expanded={graphicsOpen} onClick={() => setGraphicsOpen((open) => !open)}><Gauge size={16} /></button>{graphicsOpen && <div className="graphics-menu" role="dialog" aria-label="Graphics settings"><div className="graphics-menu-head"><span className="eyebrow">GRAPHICS</span><b>{graphics.label} quality</b></div><div className="graphics-options">{GRAPHICS_PRESET_ORDER.map((presetId) => {
             const preset = GRAPHICS_PRESETS[presetId]
             return <button key={presetId} className={`graphics-option${quality === presetId ? ' graphics-option-active' : ''}`} aria-pressed={quality === presetId} onClick={() => applyGraphicsPreset(presetId)}><span>{preset.label}{recommendedQuality === presetId && <em>Recommended</em>}</span><small>{preset.description}</small></button>
           })}</div><p className="graphics-note"><Gauge size={12} /> <span>This device is best suited to <b>{GRAPHICS_PRESETS[recommendedQuality].label}</b>. Your choice is remembered on this device.</span></p></div>}</div></div></div>
@@ -1467,15 +1564,17 @@ export default function MallEditor({ project, onBack, onUpdate }) {
             setRightOpen(true)
             setLeftOpen(false)
           }
-        }} onHoverShelf={setHoveredShelf} onInteract={interactWithShelf} onPointerLockError={handlePointerLockError} onNavigationComplete={handleNavigationComplete} hiddenShops={hiddenShops} mode={mode} floorId={activeFloor.id} cameraResetToken={cameraResetToken} destination={destination} destinationToken={destinationToken} displaysByShelf={activeSlots} imagesById={imageMap} onPointerLockChange={handlePointerLockChange} onContextLost={() => setSceneIssue('context')} quality={quality} walkInput={walkInput} sky={sky} onOpenPhoto={openPhoto} suppressPointerLock={photoClickRef} onPickWall={pickWall} onElevatorArrive={handleElevatorArrive} /></Suspense></Canvas>
+        }} onHoverShelf={setHoveredShelf} onHoverPhoto={setHoveredPhotoName} onInteract={interactWithShelf} onPointerLockError={handlePointerLockError} onNavigationComplete={handleNavigationComplete} hiddenShops={hiddenShops} mode={mode} floorId={activeFloor.id} cameraResetToken={cameraResetToken} destination={destination} destinationToken={destinationToken} displaysByShelf={activeSlots} imagesById={imageMap} onPointerLockChange={handlePointerLockChange} onContextLost={() => setSceneIssue('context')} quality={quality} walkInput={walkInput} sky={sky} onOpenPhoto={openPhoto} initialView={restoredView} onViewChange={handleViewChange} suppressPointerLock={photoClickRef} onPickWall={pickWall} onElevatorArrive={handleElevatorArrive} /></Suspense></Canvas>
           </SceneErrorBoundary>}
           <div className="viewport-label"><span className={`live-dot${mode === 'outside' ? ' live-dot-outside' : ''}`} /> {mode === 'walk' ? 'FIRST-PERSON WALK' : mode === 'outside' ? FINIS_LABEL.toUpperCase() : 'ARCHITECTURAL VIEW'} <span className="viewport-label-dot">·</span> {mode === 'outside' ? 'OUTSIDE' : activeFloor.name.toUpperCase()}</div>
           {(mode === 'walk' || mode === 'outside') && (
             <>
               {mode === 'walk' && <>
-                <div className={`walk-reticle ${hoveredShelf ? 'walk-reticle-active' : ''}`} aria-hidden="true"><i /><i /></div>
+                <div className={`walk-reticle ${hoveredShelf || hoveredPhotoName ? 'walk-reticle-active' : ''}`} aria-hidden="true"><i /><i /></div>
                 <div className="walk-interaction" aria-live="polite">
-                  {hoveredShelf
+                  {hoveredPhotoName
+                    ? <><b>{hoveredPhotoName}</b><span>Click or press E to open the framed photo</span></>
+                    : hoveredShelf
                     ? <><b>{hoveredShelf.shopName} · Aisle {String(hoveredShelf.aisleNumber).padStart(2, '0')} · Shelf {String(hoveredShelf.shelfNumber).padStart(2, '0')}</b><span>Press E or click to inspect</span></>
                     : navigatingTo
                       ? <><b>ROUTE IN PROGRESS</b><span>{navigatingTo}</span></>

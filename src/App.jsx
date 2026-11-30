@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Boxes, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, Eye, Grid2X2, LayoutDashboard, LogOut, MoreHorizontal, Plus, Search, Settings2, Share2, ShoppingBag, Sparkles, Store, Users, X } from 'lucide-react'
 import MallPreview from './components/MallPreview.jsx'
 import ScrollytellingLanding from './components/ScrollytellingLanding.jsx'
 import MallEditor from './three/MallEditor.jsx'
 import { loadProjects, makeProject, saveProjects } from './services/projectStore.js'
+import { loadSession, saveSession } from './services/sessionStore.js'
+import BootSplash from './components/BootSplash.jsx'
 
 const dateLabel = (date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -116,10 +118,31 @@ function Editor({ project, onBack, onUpdate }) {
   return <MallEditor project={project} onBack={onBack} onUpdate={onUpdate} />
 }
 
+const readSkipIntro = () => {
+  try {
+    return localStorage.getItem('vms.skipIntro') === 'true'
+  } catch {
+    return false
+  }
+}
+
 export default function App() {
   const [projects, setProjects] = useState(loadProjects)
-  const [page, setPage] = useState(() => localStorage.getItem('vms.skipIntro') === 'true' && projects.length ? 'editor' : 'home')
-  const [activeProjectId, setActiveProjectId] = useState(() => localStorage.getItem('vms.skipIntro') === 'true' ? projects[0]?.id || null : null)
+  const [session] = useState(() => loadSession())
+  const [booting, setBooting] = useState(true)
+  const skipIntro = useMemo(readSkipIntro, [])
+  const [page, setPage] = useState(() => {
+    if (session?.page === 'editor' && projects.length) return 'editor'
+    if (session?.page === 'dashboard') return 'dashboard'
+    if (session?.page === 'home' && !skipIntro) return 'home'
+    return skipIntro && projects.length ? 'editor' : 'home'
+  })
+  const [activeProjectId, setActiveProjectId] = useState(() => {
+    if (session?.activeProjectId && projects.some((project) => project.id === session.activeProjectId)) return session.activeProjectId
+    return skipIntro ? projects[0]?.id || null : null
+  })
+  const closeSplash = useCallback(() => setBooting(false), [])
+  useEffect(() => { saveSession({ page, activeProjectId }) }, [page, activeProjectId])
   const [showCreate, setShowCreate] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [renameTarget, setRenameTarget] = useState(null)
@@ -151,6 +174,7 @@ export default function App() {
     setDeleteTarget(null)
   }
   return <>
+    {booting && <BootSplash onDone={closeSplash} />}
     {page === 'dashboard' && <TopNav page={page} setPage={setPage} onNew={() => setShowCreate(true)} />}
     {page === 'home' && <ScrollytellingLanding onEnterMall={enterMall} onOpenProjects={() => setPage('dashboard')} projectCount={projects.length} />}
     {page === 'dashboard' && <Dashboard projects={projects} onCreate={() => setShowCreate(true)} onOpen={openProject} onDelete={setDeleteTarget} onRename={setRenameTarget} />}
