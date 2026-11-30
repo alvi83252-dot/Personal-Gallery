@@ -952,7 +952,7 @@ function CarPark({ night, quality }) {
       </mesh>
       <Prop><Tree position={[0, 0.34, 0]} scale={0.82 + (index % 3) * 0.1} variety={index % 2} /></Prop>
     </group>)}
-    {quality === 'high' && [-88, -64, -40].map((x) => <FlowerBed key={x} position={[x, 0, -36.4]} width={2.4} depth={2.0} seed={x} />)}
+    {quality !== 'low' && [-88, -64, -40].map((x) => <FlowerBed key={x} position={[x, 0, -36.4]} width={2.4} depth={2.0} seed={x} />)}
     {[-78, -50].map((x) => <Bench key={`bench-car-${x}`} position={[x, 0.3, -36.4]} rotation={Math.PI / 2} />)}
     {[-84, -60, -38].map((x) => <LampPost key={`lamp-car-${x}`} position={[x, 0, -35.2]} intensity={night ? 1 : 0} height={7} double />)}
   </group>
@@ -982,7 +982,7 @@ function Forecourt({ quality, night }) {
     </mesh>
     <Car position={[34, 0, -18]} rotation={0} color="#6f7a72" night={night} />
     {[-16, -2, 14, 30].map((x) => <LampPost key={`lamp-plaza-${x}`} position={[x, 0, -37.4]} intensity={night ? 1 : 0} />)}
-    {quality === 'high' && [-1, 1].map((side) => <Prop key={`hedge-${side}`}><Tree position={[side * 21.6, 0, -34]} scale={0.9} variety={1} /></Prop>)}
+    {quality !== 'low' && [-1, 1].map((side) => <Prop key={`hedge-${side}`}><Tree position={[side * 21.6, 0, -34]} scale={0.9} variety={1} /></Prop>)}
     <LampPost position={[7.4, 0, -19.6]} intensity={night ? 1 : 0} height={5.4} double />
   </group>
 }
@@ -1073,11 +1073,12 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
 
   const night = sky.phase === 'night'
   const high = quality === 'high'
+  const villageCount = quality === 'low' ? 16 : quality === 'medium' ? 30 : 46
 
   const village = useMemo(() => {
     const random = seeded(19)
     const set = []
-    for (let index = 0; index < (high ? 46 : 18); index += 1) {
+    for (let index = 0; index < villageCount; index += 1) {
       const side = index % 2 === 0 ? -1 : 1
       set.push({
         position: [side * (30 + random() * 130), 0, -58 - random() * 62],
@@ -1090,7 +1091,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
       rotation: random() * Math.PI,
     }))
     return { trees: set, haystacks }
-  }, [high])
+  }, [high, villageCount])
 
   return <group>
     <mesh scale={[-1, 1, 1]} renderOrder={-2} frustumCulled={false}>

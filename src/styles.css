@@ -734,3 +734,33 @@ button.scheduled-display-preview:hover { outline: 2px solid #c9ccba; outline-off
   .editor-wall-hint { display: none; }
   .outside-credit { left: 10px; right: 10px; bottom: 8px; font-size: 8px; text-align: center; }
 }
+
+/* ---------------------------------------------------------------------------
+ * Camera separation + graphics presets (phases 5–6)
+ * ------------------------------------------------------------------------- */
+.camera-switch { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid #dedfd6; border-radius: 5px; background: #f0efe8; }
+.camera-switch-button { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: #797970; font-size: 9px; cursor: pointer; white-space: nowrap; }
+.camera-switch-button:hover { background: #e6e6dc; color: #44483e; }
+.camera-switch-button.camera-switch-active { background: #59634f; color: #fff; }
+.camera-switch-button.camera-switch-active:hover { background: #46513e; color: #fff; }
+.graphics-menu-wrap { position: relative; display: flex; align-items: center; }
+.viewport-icon-active { background: #e7e9df; border-color: #cdd1c2; color: #3d4437; }
+.graphics-menu { position: absolute; top: 34px; right: 0; z-index: 12; width: 262px; padding: 12px; border: 1px solid #e2e0d8; border-radius: 6px; background: #fbfaf6; box-shadow: 0 18px 40px #23251f26; }
+.graphics-menu-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 9px; }
+.graphics-menu-head .eyebrow { font-size: 7px; letter-spacing: .12em; color: #8b8c81; }
+.graphics-menu-head b { font-size: 10px; color: #3d4437; }
+.graphics-options { display: grid; gap: 6px; }
+.graphics-option { display: grid; gap: 3px; padding: 8px 9px; text-align: left; border: 1px solid #e4e2da; border-radius: 5px; background: #f6f5ef; cursor: pointer; }
+.graphics-option > span { display: flex; align-items: center; justify-content: space-between; color: #4a4f45; font-size: 10px; font-weight: 600; }
+.graphics-option > span em { padding: 2px 5px; border-radius: 3px; background: #efe4c9; color: #7a6a45; font-size: 7px; font-style: normal; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.graphics-option small { color: #85867c; font-size: 8px; line-height: 1.45; }
+.graphics-option:hover { border-color: #cfd3c4; background: #f1f2e9; }
+.graphics-option.graphics-option-active { border-color: #59634f; background: #eaeee2; }
+.graphics-note { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 0; color: #85867c; font-size: 8px; line-height: 1.5; }
+.graphics-note b { color: #4a4f45; }
+@media (max-width: 860px) {
+  .camera-switch-button span { display: none; }
+  .camera-switch-button { padding: 0 7px; }
+  .graphics-menu { width: 238px; }
+}
+.graphics-note span { flex: 1; }

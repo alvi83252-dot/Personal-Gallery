@@ -15,9 +15,10 @@ import {
   TextureLoader,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { FLOOR_HEIGHT, getAisleLocalZ, getShopWorldPosition, getShelfLocalX } from './mallLayout.js'
+import { FLOOR_HEIGHT, getAisleLocalZ, getEscalatorGap, getShopWorldPosition, getShelfLocalX } from './mallLayout.js'
 import { getSlotGrid, normalizeSlot } from '../features/scheduling/shelfSlots.js'
 import { getFloorFinishMaterial, getWallFinishId, getWallpaperMaterial } from '../data/wallpapers.js'
+import { getScaledTexture } from './materialsLibrary.js'
 
 // Shop floors are 0.18m marble slabs, so shelving stands on top of one.
 export const SHELF_BASE_Y = 0.18
@@ -95,14 +96,17 @@ export const accentMaterial = (color) => {
 
 const marbleCache = new Map()
 
-export function MarbleFloorMaterial({ repeatX, repeatY, anisotropy = 4 }) {
+export function MarbleFloorMaterial({ repeatX, repeatY, anisotropy = 4, quality = 'high' }) {
   const sources = useLoader(TextureLoader, marbleTexturePaths)
-  const key = `${repeatX}:${repeatY}:${anisotropy}`
+  const key = `${repeatX}:${repeatY}:${anisotropy}:${quality}`
   const material = useMemo(() => {
     const cached = marbleCache.get(key)
     if (cached) return cached
-    const [diffuse, normal, roughness] = sources.map((source) => {
-      const map = source.clone()
+    /* The photographed set is decoded once and scaled to the tier's budget:
+     * 1024 px on high, 512 on medium, 256 on low, shared by every shop. */
+    const [diffuse, normal, roughness] = sources.map((source, index) => {
+      const scaled = getScaledTexture(marbleTexturePaths[index], source, quality, { srgb: index === 0 })
+      const map = scaled.clone()
       map.wrapS = RepeatWrapping
       map.wrapT = RepeatWrapping
       map.repeat.set(repeatX, repeatY)
@@ -123,7 +127,7 @@ export function MarbleFloorMaterial({ repeatX, repeatY, anisotropy = 4 }) {
     })
     marbleCache.set(key, next)
     return next
-  }, [sources, key, repeatX, repeatY, anisotropy])
+  }, [sources, key, repeatX, repeatY, anisotropy, quality])
   return <primitive object={material} attach="material" />
 }
 
@@ -172,12 +176,12 @@ export function MarbleFloor(props) {
 
 /* The floor the user picked: the photographed marble set, or a painted finish
  * (terrazzo, oak, travertine, slate, polished concrete). */
-export function FloorFinish({ finishId = 'marble', width = 46, depth = 46 }) {
+export function FloorFinish({ finishId = 'marble', width = 46, depth = 46, quality = 'high' }) {
   const painted = useMemo(
     () => finishId === 'marble' ? null : getFloorFinishMaterial(finishId, Math.max(1, width / 2.2), Math.max(1, depth / 2.2)),
     [finishId, width, depth],
   )
-  if (!painted) return <MarbleFloor repeatX={Math.max(4, width / 2.1)} repeatY={Math.max(4, depth / 1.6)} />
+  if (!painted) return <MarbleFloor repeatX={Math.max(4, width / 2.1)} repeatY={Math.max(4, depth / 1.6)} quality={quality} />
   return <primitive object={painted} attach="material" />
 }
 
@@ -577,18 +581,33 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
   return <group position={position}>
     <mesh position={[0, 0.09, 0]} receiveShadow>
       <boxGeometry args={[8.8, 0.18, depth]} />
-      <FloorFinish finishId={floorFinishId} width={8.8} depth={depth} />
+      <FloorFinish finishId={floorFinishId} width={8.8} depth={depth} quality={quality} />
     </mesh>
 
-    {/* ceiling + interior lighting (walk view only, so the editor can see in) */}
+    {/* ceiling, perimeter light coves, track spots and a warm wash */}
     {showCeiling && <>
       <mesh position={[0, 3.48, 0]} material={MAT.plaster}>
         <boxGeometry args={[8.8, 0.24, depth]} />
       </mesh>
+      {/* recessed shadow gap around the ceiling perimeter */}
+      <mesh position={[0, 3.35, 0]} material={MAT.dark}>
+        <boxGeometry args={[8.5, 0.03, depth - 0.3]} />
+      </mesh>
       {[-2.2, 0, 2.2].map((x) => <mesh key={x} position={[x, 3.32, 0]} material={MAT.lightCool}>
         <boxGeometry args={[0.44, 0.06, Math.max(1, depth - 2.4)]} />
       </mesh>)}
-      <pointLight position={[0, 2.95, 0]} intensity={9} distance={Math.max(8, depth * 0.7)} decay={2} color="#fff0d4" />
+      <mesh position={[facadeX - corridorSide * 0.35, 3.3, 0]} material={MAT.light}>
+        <boxGeometry args={[0.06, 0.05, Math.max(1, depth - 1.2)]} />
+      </mesh>
+      {quality !== 'low' && [-2.4, 2.4].map((z) => <group key={`track-${z}`}>
+        <mesh position={[0.4, 3.33, z]} material={MAT.dark}>
+          <boxGeometry args={[1.9, 0.06, 0.08]} />
+        </mesh>
+        {[-0.7, 0, 0.7].map((x) => <mesh key={x} position={[x, 3.27, z]} material={MAT.light}>
+          <cylinderGeometry args={[0.07, 0.09, 0.12, 10]} />
+        </mesh>)}
+      </group>)}
+      <pointLight position={[0, 2.95, 0]} intensity={quality === 'low' ? 10 : quality === 'medium' ? 12 : 14} distance={Math.max(8, depth * 0.7)} decay={2} color="#fff0d4" />
     </>}
 
     {/* back wall finished in the selected wallpaper, with an accent skirting */}
@@ -712,7 +731,7 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
 /* ---------------------------------------------------------------------------
  * Structural shell: floor, skylight, balconies, fascia bands, entrance.
  * ------------------------------------------------------------------------- */
-export function MallShell({ project, floors, mallLength, showRoof, night = false, onPickWall = null }) {
+export function MallShell({ project, floors, mallLength, showRoof, night = false, onPickWall = null, quality = 'high' }) {
   const centerZ = mallLength / 2 - 10
   const corridorFinish = getWallFinishId(project.design, 'corridor')
   const atriumFinish = getWallFinishId(project.design, 'atrium')
@@ -729,7 +748,7 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
   return <>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, centerZ]} receiveShadow>
       <planeGeometry args={[46, mallLength]} />
-      <FloorFinish finishId={floorFinishId} width={46} depth={mallLength} />
+      <FloorFinish finishId={floorFinishId} width={46} depth={mallLength} quality={quality} />
     </mesh>
     {[-4.35, 4.35].map((x) => <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.004, centerZ]} material={MAT.inlay}>
       <planeGeometry args={[0.42, mallLength]} />
@@ -741,6 +760,14 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
     {/* upper floors: walkway slab, edge fascia, glass balustrade, handrail */}
     {floors.slice(1).map((floor, index) => {
       const y = (index + 1) * FLOOR_HEIGHT
+      /* The escalator bank lands on this gallery, so its balustrade opens up
+       * where the top landing meets the walkway. */
+      const [gapStart, gapEnd] = getEscalatorGap(mallLength, index)
+      const mallStart = centerZ - mallLength / 2
+      const mallEnd = centerZ + mallLength / 2
+      const spans = []
+      if (gapStart > mallStart) spans.push([mallStart, Math.min(gapStart, mallEnd)])
+      if (gapEnd < mallEnd) spans.push([Math.max(gapEnd, mallStart), mallEnd])
       return <group key={floor.id}>
         {[-1, 1].map((side) => <group key={side}>
           {side === 1
@@ -754,12 +781,22 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
           <mesh position={[side * CORRIDOR_EDGE, y - 0.58, centerZ]} material={MAT.light}>
             <boxGeometry args={[0.06, 0.05, mallLength]} />
           </mesh>
-          <mesh position={[side * CORRIDOR_EDGE, y + 0.58, centerZ]} material={MAT.balustrade}>
-            <boxGeometry args={[0.05, 1.06, mallLength]} />
-          </mesh>
-          <mesh position={[side * CORRIDOR_EDGE, y + 1.16, centerZ]} material={MAT.bronze}>
-            <boxGeometry args={[0.13, 0.08, mallLength]} />
-          </mesh>
+          {(side === 1 ? spans : [[mallStart, mallEnd]]).map(([from, to]) => <group key={`${from}-${to}`}>
+            <mesh position={[side * CORRIDOR_EDGE, y + 0.58, (from + to) / 2]} material={MAT.balustrade}>
+              <boxGeometry args={[0.05, 1.06, to - from]} />
+            </mesh>
+            <mesh position={[side * CORRIDOR_EDGE, y + 1.16, (from + to) / 2]} material={MAT.bronze}>
+              <boxGeometry args={[0.13, 0.08, to - from]} />
+            </mesh>
+          </group>)}
+          {side === 1 && [gapStart, gapEnd].map((z) => <group key={`newel-${z}`} position={[side * CORRIDOR_EDGE, y, z]}>
+            <mesh position={[0, 0.6, 0]} material={MAT.bronze} castShadow>
+              <boxGeometry args={[0.11, 1.24, 0.11]} />
+            </mesh>
+            <mesh position={[0, 1.2, 0]} material={MAT.metal}>
+              <boxGeometry args={[0.16, 0.05, 0.16]} />
+            </mesh>
+          </group>)}
         </group>)}
       </group>
     })}
