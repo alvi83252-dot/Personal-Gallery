@@ -1,5 +1,5 @@
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useLoader } from '@react-three/fiber'
+import { useFrame, useLoader } from '@react-three/fiber'
 import {
   BoxGeometry,
   CanvasTexture,
@@ -27,6 +27,10 @@ export const SHOP_FACADE_X = 3.6
 export const CORRIDOR_EDGE = 3.5
 export const SPAWN_Z = 12.5
 export const shopAccents = ['#e66d58', '#4bafa0', '#edb64d', '#a783c4', '#e786a8', '#4d8ec4', '#d97b43', '#6eaa68']
+
+/* The glass lift stands against the right-hand side of the entrance atrium. The
+ * balconies are cut around it so the same shaft serves every floor. */
+export const ELEVATOR = { x: 5.35, z: -8.55, half: 1.25, cabHalf: 1.02 }
 
 const marbleTexturePaths = [
   '/textures/marble_01_diff_1k.jpg',
@@ -739,9 +743,11 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
       const y = (index + 1) * FLOOR_HEIGHT
       return <group key={floor.id}>
         {[-1, 1].map((side) => <group key={side}>
-          <mesh position={[side * 11, y, centerZ]} receiveShadow material={MAT.stone}>
-            <boxGeometry args={[15, 0.28, mallLength]} />
-          </mesh>
+          {side === 1
+            ? <BalconySlab y={y} centerZ={centerZ} mallLength={mallLength} />
+            : <mesh position={[side * 11, y, centerZ]} receiveShadow material={MAT.stone}>
+              <boxGeometry args={[15, 0.28, mallLength]} />
+            </mesh>}
           <mesh position={[side * CORRIDOR_EDGE, y - 0.32, centerZ]} material={MAT.concrete}>
             <boxGeometry args={[0.24, 0.44, mallLength]} />
           </mesh>
@@ -866,47 +872,132 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
 }
 
 /* ---------------------------------------------------------------------------
- * Escalators between floors.
+ * The upper-floor slab, with a notch cut out of it for the lift shaft.
  * ------------------------------------------------------------------------- */
-export function Escalators({ floors, quality }) {
-  if (floors.length < 2) return null
-  const run = 7.4
-  const rise = FLOOR_HEIGHT
-  const length = Math.hypot(run, rise)
-  const angle = Math.atan2(rise, run)
-  const steps = quality === 'low' ? 12 : 20
+function BalconySlab({ y, centerZ, mallLength }) {
+  const notchFront = -10
+  const notchBack = ELEVATOR.z + ELEVATOR.half + 0.16
+  const notchLeft = ELEVATOR.x - ELEVATOR.half - 0.16
+  const notchRight = ELEVATOR.x + ELEVATOR.half + 0.16
+  const backDepth = mallLength - 10 - notchBack
+  const frontDepth = notchBack - notchFront
+  return <group>
+    {/* behind the lift */}
+    <mesh position={[11, y, notchBack + backDepth / 2]} receiveShadow material={MAT.stone}>
+      <boxGeometry args={[15, 0.28, backDepth]} />
+    </mesh>
+    {/* outboard of the lift, towards the shop fronts */}
+    <mesh position={[(notchRight + 18.5) / 2, y, notchFront + frontDepth / 2]} receiveShadow material={MAT.stone}>
+      <boxGeometry args={[18.5 - notchRight, 0.28, frontDepth]} />
+    </mesh>
+    {/* inboard strip between the atrium edge and the shaft */}
+    <mesh position={[(3.5 + notchLeft) / 2, y, notchFront + frontDepth / 2]} receiveShadow material={MAT.stone}>
+      <boxGeometry args={[notchLeft - 3.5, 0.28, frontDepth]} />
+    </mesh>
+  </group>
+}
 
-  return <>{[-1, 1].map((side) => <group key={side} position={[side * 2.6, 0, -9.2]}>
-    <group rotation={[-angle, 0, 0]}>
-      <mesh position={[0, 0.3, length / 2]} material={MAT.stone}>
-        <boxGeometry args={[2.0, 0.34, length]} />
+/* ---------------------------------------------------------------------------
+ * A scenic glass lift: the shaft is glazed on all four sides so riders watch
+ * the mall, the entrance and the village outside as the cab travels.
+ * ------------------------------------------------------------------------- */
+export function GlassElevator({ floors, floorId, quality = 'high', night = false }) {
+  const cab = useRef(null)
+  const floorIndex = Math.max(0, floors.findIndex((floor) => floor.id === floorId))
+  const topFloor = Math.max(1, floors.length - 1) * FLOOR_HEIGHT
+  const shaftHeight = topFloor + 3.6
+  const half = ELEVATOR.half
+  const cabHalf = ELEVATOR.cabHalf
+
+  useFrame((_, delta) => {
+    if (!cab.current) return
+    const target = floorIndex * FLOOR_HEIGHT + 0.02
+    cab.current.position.y += (target - cab.current.position.y) * Math.min(1, delta * 3.4)
+  })
+
+  if (floors.length < 2) return null
+
+  return <group position={[ELEVATOR.x, 0, ELEVATOR.z]}>
+    {/* kerb and machine-room cap */}
+    <mesh position={[0, 0.06, 0]} material={MAT.stone} castShadow>
+      <boxGeometry args={[half * 2 + 0.2, 0.12, half * 2 + 0.2]} />
+    </mesh>
+    <mesh position={[0, shaftHeight, 0]} material={MAT.frame}>
+      <boxGeometry args={[half * 2 + 0.24, 0.16, half * 2 + 0.24]} />
+    </mesh>
+    <mesh position={[0, shaftHeight - 0.14, 0]} material={MAT.light}>
+      <boxGeometry args={[half * 2 - 0.3, 0.04, half * 2 - 0.3]} />
+    </mesh>
+
+    {/* corner posts and guide rails */}
+    {[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sideX, sideZ]) => <mesh key={`post-${sideX}-${sideZ}`} position={[sideX * (half - 0.06), shaftHeight / 2, sideZ * (half - 0.06)]} material={MAT.frame}>
+      <boxGeometry args={[0.12, shaftHeight, 0.12]} />
+    </mesh>)}
+
+    {/* glazing on all four sides */}
+    {[-1, 1].map((side) => <group key={`glass-${side}`}>
+      <mesh position={[0, shaftHeight / 2, side * (half - 0.02)]} material={MAT.glass}>
+        <boxGeometry args={[half * 2 - 0.18, shaftHeight - 0.28, 0.04]} />
       </mesh>
-      {Array.from({ length: steps }, (_, index) => {
-        const stepLength = length / steps
-        const z = stepLength * (index + 0.5)
-        return <mesh key={index} position={[0, 0.5 + index * (rise / steps), z]} rotation={[angle, 0, 0]} material={MAT.metal}>
-          <boxGeometry args={[1.9, 0.07, stepLength * 0.92]} />
+      <mesh position={[side * (half - 0.02), shaftHeight / 2, 0]} material={MAT.glass}>
+        <boxGeometry args={[0.04, shaftHeight - 0.28, half * 2 - 0.18]} />
+      </mesh>
+    </group>)}
+
+    {/* landing sills, call button and lift sign */}
+    {floors.map((floor, index) => <group key={`landing-${floor.id}`}>
+      <mesh position={[0, index * FLOOR_HEIGHT + 0.03, half + 0.16]} material={MAT.metal}>
+        <boxGeometry args={[half * 2 - 0.1, 0.06, 0.34]} />
+      </mesh>
+    </group>)}
+    <mesh position={[half * 0.45, 1.25, half + 0.02]} material={MAT.dark}>
+      <boxGeometry args={[0.18, 0.3, 0.05]} />
+    </mesh>
+    <mesh position={[half * 0.45, 1.32, half + 0.05]} material={night ? MAT.light : MAT.bronze}>
+      <boxGeometry args={[0.06, 0.06, 0.02]} />
+    </mesh>
+    <mesh position={[0, 2.9, half + 0.03]} material={MAT.dark}>
+      <boxGeometry args={[1.15, 0.24, 0.06]} />
+    </mesh>
+    <mesh position={[0, 2.9, half + 0.07]} material={MAT.light}>
+      <boxGeometry args={[1.02, 0.07, 0.02]} />
+    </mesh>
+
+    {/* the cab: pale floor, glazed sides, bronze handrail, lit ceiling */}
+    <group ref={cab} position={[0, floorIndex * FLOOR_HEIGHT + 0.02, 0]}>
+      <mesh position={[0, 0.04, 0]} material={MAT.stone}>
+        <boxGeometry args={[cabHalf * 2, 0.08, cabHalf * 2]} />
+      </mesh>
+      <mesh position={[0, 2.28, 0]} material={MAT.frame}>
+        <boxGeometry args={[cabHalf * 2, 0.1, cabHalf * 2]} />
+      </mesh>
+      <mesh position={[0, 2.21, 0]} material={MAT.light}>
+        <boxGeometry args={[cabHalf * 2 - 0.3, 0.03, cabHalf * 2 - 0.3]} />
+      </mesh>
+      {quality === 'high' && <pointLight position={[0, 2.0, 0]} intensity={4.5} distance={4.5} decay={2} color="#ffeccd" />}
+      {[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([sideX, sideZ]) => <mesh key={`cab-${sideX}-${sideZ}`} position={[sideX * (cabHalf - 0.05), 1.14, sideZ * (cabHalf - 0.05)]} material={MAT.frame}>
+        <boxGeometry args={[0.09, 2.2, 0.09]} />
+      </mesh>)}
+      {[-1, 1].map((side) => <group key={`cab-glass-${side}`}>
+        <mesh position={[side * (cabHalf - 0.01), 1.14, 0]} material={MAT.storeGlass}>
+          <boxGeometry args={[0.03, 2.2, cabHalf * 2 - 0.12]} />
         </mesh>
-      })}
-      {[-1, 1].map((railSide) => <group key={railSide}>
-        <mesh position={[railSide * 1.0, 1.08, length / 2]} material={MAT.balustrade}>
-          <boxGeometry args={[0.05, 1.0, length]} />
-        </mesh>
-        <mesh position={[railSide * 1.0, 1.6, length / 2]} material={MAT.bronze}>
-          <boxGeometry args={[0.12, 0.1, length]} />
+        <mesh position={[0, 1.14, side * (cabHalf - 0.01)]} material={MAT.storeGlass}>
+          <boxGeometry args={[cabHalf * 2 - 0.12, 2.2, 0.03]} />
         </mesh>
       </group>)}
+      {/* sliding door leaves on the landing side */}
+      {[-1, 1].map((side) => <mesh key={`cab-door-${side}`} position={[side * 0.44, 1.14, cabHalf - 0.02]} material={MAT.storeGlass}>
+        <boxGeometry args={[0.84, 2.2, 0.04]} />
+      </mesh>)}
+      <mesh position={[0, 1.02, -cabHalf + 0.08]} material={MAT.bronze}>
+        <boxGeometry args={[cabHalf * 2 - 0.3, 0.06, 0.06]} />
+      </mesh>
+      <mesh position={[-cabHalf + 0.08, 1.02, 0]} material={MAT.bronze}>
+        <boxGeometry args={[0.06, 0.06, cabHalf * 2 - 0.3]} />
+      </mesh>
     </group>
-    <mesh position={[0, 0.11, 0]} material={MAT.metal}>
-      <boxGeometry args={[2.3, 0.22, 1.1]} />
-    </mesh>
-    <mesh position={[0, rise + 0.11, run + 0.9]} material={MAT.metal}>
-      <boxGeometry args={[2.3, 0.22, 2.4]} />
-    </mesh>
-    <mesh position={[0, rise + 0.24, run + 0.9]} material={MAT.stone}>
-      <boxGeometry args={[2.4, 0.06, 2.5]} />
-    </mesh>
-  </group>)}</>
+  </group>
 }
 
 /* ---------------------------------------------------------------------------

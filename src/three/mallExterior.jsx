@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { BackSide, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace } from 'three'
 import { FINIS } from '../data/finis.js'
-import { loadFinisImagery } from '../services/satelliteImagery.js'
+import FinisBuildings from './finisVillage.jsx'
 
 /* ---------------------------------------------------------------------------
  * Outside the mall.
  *
- * The entrance opens onto Finiș, Bihor: real aerial imagery at the commune's
- * coordinates, the Crișul Negru, the Codru-Moma hills on the horizon, and a
- * Romanian village of whitewashed houses with tiled hip roofs, a church with a
- * pointed spire, orchards, haystacks and the DJ 764 road.
+ * The entrance opens onto Finiș, Bihor: the commune's real buildings, raised as
+ * 3D models from surveyed footprints, the Crișul Negru, the Codru-Moma hills on
+ * the horizon, and the DJ 764 road through the village.
  * ------------------------------------------------------------------------- */
 
 const std = (color, options = {}) => new MeshStandardMaterial({ color, ...options })
@@ -164,104 +163,6 @@ function hillRing({ inner, outer, seed, height, base, color, segments = 84, ring
   return <mesh geometry={geometry} material={color} receiveShadow={false} />
 }
 
-/* Aerial tile of Finiș stitched from Cesium ion's World Imagery. */
-function SatelliteGround({ quality, onReady }) {
-  const [imagery, setImagery] = useState(null)
-  useEffect(() => {
-    let alive = true
-    loadFinisImagery({ zoom: quality === 'low' ? 18 : 19, grid: quality === 'low' ? 4 : 5 })
-      .then((result) => {
-        if (!alive) return
-        setImagery(result)
-        onReady?.(result)
-      })
-      .catch((error) => {
-        if (alive) console.info('Satellite ground unavailable; using the painted meadow.', error)
-      })
-    return () => { alive = false }
-  }, [quality, onReady])
-
-  const size = imagery?.sizeMeters || 240
-  return <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, -34]} receiveShadow>
-    <planeGeometry args={[size, size]} />
-    {imagery
-      ? <meshStandardMaterial map={imagery.texture} roughness={0.94} metalness={0} />
-      : <meshStandardMaterial color="#7c8f5b" roughness={1} />}
-  </mesh>
-}
-
-/* One whitewashed house with a tiled hip roof, windows, porch and chimney. */
-function House({ position, rotation = 0, width = 8, depth = 6, height = 3.2, roofHeight = 2.4, body = MAT.plaster, roof = MAT.roofTile, quality = 'high' }) {
-  return <group position={position} rotation={[0, rotation, 0]}>
-    <mesh position={[0, height / 2, 0]} material={body} castShadow>
-      <boxGeometry args={[width, height, depth]} />
-    </mesh>
-    <mesh position={[0, height + roofHeight / 2, 0]} rotation={[0, Math.PI / 4, 0]} material={roof} castShadow>
-      <coneGeometry args={[Math.hypot(width, depth) / 2, roofHeight, 4]} />
-    </mesh>
-    <mesh position={[width * 0.28, height + roofHeight * 0.55, depth * 0.1]} material={MAT.stone}>
-      <boxGeometry args={[0.7, 1.5, 0.7]} />
-    </mesh>
-    {[-1, 1].map((side) => <group key={side}>
-      <mesh position={[side * width * 0.26, height * 0.62, depth / 2 + 0.03]} material={MAT.window}>
-        <boxGeometry args={[1.05, 1.25, 0.06]} />
-      </mesh>
-      <mesh position={[side * width * 0.26, height * 0.62, depth / 2 + 0.05]} material={MAT.plaster}>
-        <boxGeometry args={[1.3, 1.5, 0.04]} />
-      </mesh>
-      <mesh position={[side * width * 0.26, height * 0.62, depth / 2 + 0.08]} material={MAT.window}>
-        <boxGeometry args={[1.02, 1.22, 0.04]} />
-      </mesh>
-    </group>)}
-    <mesh position={[0, height * 0.42, depth / 2 + 0.05]} material={MAT.woodDark}>
-      <boxGeometry args={[1.0, 2.1, 0.08]} />
-    </mesh>
-    {/* porch posts under a small canopy */}
-    {[-1, 1].map((side) => <mesh key={side} position={[side * width * 0.36, height * 0.48, depth / 2 + 0.7]} material={MAT.wood}>
-      <boxGeometry args={[0.16, height * 0.96, 0.16]} />
-    </mesh>)}
-    <mesh position={[0, height * 0.98, depth / 2 + 0.38]} material={MAT.roofTileDark}>
-      <boxGeometry args={[width * 0.82, 0.16, 1.0]} />
-    </mesh>
-    {/* picket fence along the street */}
-    {quality === 'high' && [-1, 0, 1].map((offset) => <mesh key={offset} position={[offset * width * 0.44, 0.55, depth / 2 + 2.4]} material={MAT.wood}>
-      <boxGeometry args={[0.1, 1.1, 0.1]} />
-    </mesh>)}
-    {quality === 'high' && <mesh position={[0, 0.62, depth / 2 + 2.4]} material={MAT.wood}>
-      <boxGeometry args={[width * 1.05, 0.09, 0.07]} />
-    </mesh>}
-  </group>
-}
-
-function Church({ position }) {
-  return <group position={position}>
-    <mesh position={[0, 4, 0]} material={MAT.plaster} castShadow>
-      <boxGeometry args={[11, 8, 18]} />
-    </mesh>
-    <mesh position={[0, 8.7, 0]} rotation={[0, Math.PI / 4, 0]} material={MAT.churchRoof} castShadow>
-      <coneGeometry args={[9.2, 4.4, 4]} />
-    </mesh>
-    <mesh position={[0, 7, -9]} material={MAT.plaster} castShadow>
-      <boxGeometry args={[5.4, 14, 5.4]} />
-    </mesh>
-    <mesh position={[0, 16.4, -9]} material={MAT.churchRoof} castShadow>
-      <coneGeometry args={[3.9, 6, 8]} />
-    </mesh>
-    <mesh position={[0, 20.6, -9]} material={MAT.churchRoof}>
-      <boxGeometry args={[0.16, 2.2, 0.16]} />
-    </mesh>
-    <mesh position={[0, 21.3, -9]} material={MAT.churchRoof}>
-      <boxGeometry args={[1.0, 0.16, 0.16]} />
-    </mesh>
-    {[-4, 4].map((x) => <mesh key={x} position={[x, 4.6, 9.05]} material={MAT.window}>
-      <boxGeometry args={[1.4, 2.6, 0.08]} />
-    </mesh>)}
-    <mesh position={[0, 2.1, 9.08]} material={MAT.woodDark}>
-      <boxGeometry args={[2.6, 4.2, 0.12]} />
-    </mesh>
-  </group>
-}
-
 function Tree({ position, scale = 1, variety = 0 }) {
   return <group position={position} scale={scale}>
     <mesh position={[0, 1.6, 0]} material={MAT.trunk}>
@@ -402,7 +303,7 @@ function MallEnvelope({ mallLength, floors, name, night }) {
 
 const PLAZA = { width: 70, depth: 30, centerZ: -25 }
 
-export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false, onImageryReady = null }) {
+export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false }) {
   const uniforms = useMemo(() => ({
     topColor: { value: new Color(sky.skyTop) },
     horizonColor: { value: new Color(sky.skyHorizon) },
@@ -413,25 +314,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
 
   const village = useMemo(() => {
     const random = randomFactory(19)
-    const houses = []
     const high = quality === 'high'
-    const rows = high ? 16 : 8
-    for (let index = 0; index < rows; index += 1) {
-      const side = index % 2 === 0 ? -1 : 1
-      const lane = index % 4 < 2 ? -78 : -98
-      const x = side * (26 + Math.floor(index / 2) * 21 + random() * 4)
-      houses.push({
-        position: [x, 0, lane - random() * 3],
-        rotation: (side < 0 ? 0 : Math.PI) + (random() - 0.5) * 0.35,
-        width: 7 + random() * 3.4,
-        depth: 5.4 + random() * 2.2,
-        height: 2.9 + random() * 0.7,
-        roofHeight: 2.1 + random() * 0.8,
-        body: [MAT.plaster, MAT.plasterBlue, MAT.plasterOchre][index % 3],
-        roof: index % 3 === 0 ? MAT.roofTileDark : MAT.roofTile,
-        lit: random(),
-      })
-    }
     const trees = []
     for (let index = 0; index < (high ? 46 : 18); index += 1) {
       const side = index % 2 === 0 ? -1 : 1
@@ -445,7 +328,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
       position: [(index % 2 ? 1 : -1) * (70 + index * 12), 0, -108 - index * 9],
       rotation: random() * Math.PI,
     }))
-    return { houses, trees, haystacks }
+    return { trees, haystacks }
   }, [quality])
 
   return <group>
@@ -468,7 +351,6 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
       <planeGeometry args={[2600, 2600]} />
       <meshStandardMaterial color={MAT.meadow.color} roughness={1} />
     </mesh>
-    <SatelliteGround quality={quality} onReady={onImageryReady} />
 
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-120, -0.3, -80]} receiveShadow>
       <planeGeometry args={[120, 300]} />
@@ -534,8 +416,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {[-12, 12].map((x) => <LampPost key={`lamp-a-${x}`} position={[x, 0, -38]} intensity={lampIntensity} />)}
     {[-46, -16, 16, 46].map((x) => <LampPost key={`lamp-b-${x}`} position={[x, 0, -54]} intensity={lampIntensity} />)}
 
-    {village.houses.map((house, index) => <House key={`house-${index}`} {...house} quality={quality} />)}
-    <Church position={[62, 0, -104]} />
+    <FinisBuildings mallLength={mallLength} quality={quality} />
     {village.trees.map((tree, index) => <Tree key={`tree-${index}`} {...tree} />)}
     {village.haystacks.map((stack, index) => <Haystack key={`hay-${index}`} {...stack} />)}
 

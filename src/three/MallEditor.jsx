@@ -11,10 +11,10 @@ import { learnFromSchedule, learnFromWallpaper, loadProfile, recommend, saveProf
 import MallAssistant from '../components/MallAssistant.jsx'
 import PhotoViewer from '../components/PhotoViewer.jsx'
 import { FLOOR_HEIGHT, MALL_ROW_DEPTH, getAisleLocalZ, getShelfLocalX, getShelfWorldPosition, getShopWorldPosition } from './mallLayout.js'
-import { AtriumGarden, DirectoryTotems, Escalators, MallShell, SHOP_ENTRY_HALF_WIDTH, SPAWN_Z, Shop, preloadMallAssets, shopDepth } from './mallScenery.jsx'
+import { AtriumGarden, DirectoryTotems, ELEVATOR, GlassElevator, MallShell, SHOP_ENTRY_HALF_WIDTH, SPAWN_Z, Shop, preloadMallAssets, shopDepth } from './mallScenery.jsx'
 import { WALLPAPERS, WALL_SURFACES, FLOOR_FINISHES, applyWallFinish, countWallOverrides, getFloorFinish, getWallFinishId, getWallpaperPreview } from '../data/wallpapers.js'
 import { FINIS, FINIS_LABEL } from '../data/finis.js'
-import { FINIS_IMAGERY_ATTRIBUTION } from '../services/satelliteImagery.js'
+import { FINIS_BUILDINGS_SOURCE } from '../data/finisBuildings.js'
 import { SKY_MODES, formatSunTime, getSkyState, loadSkyLocation, saveSkyLocation } from '../data/daylight.js'
 import MallExterior from './mallExterior.jsx'
 
@@ -77,7 +77,7 @@ class SceneErrorBoundary extends Component {
  * First-person + orbit scene. Keeps the walk simulation, destination routing
  * and shelf raycasting; the mall geometry itself lives in mallScenery.jsx.
  * ------------------------------------------------------------------------- */
-function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onInteract, onPointerLockError, onNavigationComplete, hiddenShops, mode, floorId, cameraResetToken, destination, destinationToken, displaysByShelf, imagesById, onPointerLockChange, onContextLost, quality, walkInput, sky, onOpenPhoto = null, suppressPointerLock = null, onPickWall = null, onImageryReady = null }) {
+function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onInteract, onPointerLockError, onNavigationComplete, hiddenShops, mode, floorId, cameraResetToken, destination, destinationToken, displaysByShelf, imagesById, onPointerLockChange, onContextLost, quality, walkInput, sky, onOpenPhoto = null, suppressPointerLock = null, onPickWall = null, onElevatorArrive = null }) {
   const { camera, gl, raycaster } = useThree()
   const keys = useRef({})
   const rotation = useRef({ yaw: 0, pitch: 0 })
@@ -90,6 +90,8 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
   const raycastElapsed = useRef(0)
   const raycastCenter = useMemo(() => new Vector2(0, 0), [])
   const mallViewDepth = useRef(0)
+  const ride = useRef(null)
+  const skipReset = useRef(false)
   const coarsePointer = useMemo(() => window.matchMedia?.('(pointer: coarse)')?.matches ?? false, [])
   const registerHitTarget = useCallback((object) => {
     if (!object) return undefined
@@ -106,7 +108,21 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
   mallViewDepth.current = maxDepth
   const floorShops = project.shops.filter((shop) => getShopWorldPosition(project, shop)[1] === baseHeight)
 
+  const startElevatorRide = useCallback(() => {
+    const list = project.floors?.length ? project.floors : [{ id: 'floor-1', name: 'Ground floor' }]
+    if (list.length < 2 || ride.current) return
+    const currentIndex = Math.max(0, list.findIndex((floor) => floor.id === floorId))
+    const nextIndex = (currentIndex + 1) % list.length
+    ride.current = { t: 0, fromY: movement.current[1], toY: nextIndex * FLOOR_HEIGHT + 1.7 }
+    skipReset.current = true
+    onElevatorArrive?.(list[nextIndex].id)
+  }, [floorId, onElevatorArrive, project.floors])
+
   useEffect(() => {
+    if (skipReset.current) {
+      skipReset.current = false
+      return
+    }
     if (mode === 'walk') {
       movement.current = [0, baseHeight + 1.7, SPAWN_Z]
       camera.position.set(...movement.current)
@@ -147,7 +163,10 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
         verticalSpeed.current = 5.3
         event.preventDefault()
       }
-      if (event.code === 'KeyE' && mode === 'walk' && hoveredShelf.current) onInteract(hoveredShelf.current)
+      if (event.code === 'KeyE' && mode === 'walk') {
+        if (hoveredShelf.current) onInteract(hoveredShelf.current)
+        else if (Math.hypot(movement.current[0] - ELEVATOR.x, movement.current[2] - ELEVATOR.z) < 3.4) startElevatorRide()
+      }
     }
     const up = (event) => { keys.current[event.code] = false }
     const mouse = (event) => {
@@ -221,7 +240,7 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       document.removeEventListener('pointerlockchange', lockChange)
       if (document.pointerLockElement === gl.domElement) document.exitPointerLock?.()
     }
-  }, [gl, mode, baseHeight, coarsePointer, onInteract, onHoverShelf, onPointerLockChange, onPointerLockError, onNavigationComplete, suppressPointerLock])
+  }, [gl, mode, baseHeight, coarsePointer, onInteract, onHoverShelf, onPointerLockChange, onPointerLockError, onNavigationComplete, suppressPointerLock, startElevatorRide])
 
   useFrame((_, delta) => {
     if (mode === 'editor') return
@@ -231,6 +250,27 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     camera.rotation.y = rotation.current.yaw
     camera.rotation.x = rotation.current.pitch
     const step = Math.min(delta, 0.04)
+    /* A lift ride glides the camera into the cab and up to the next floor. */
+    if (ride.current) {
+      const journey = ride.current
+      journey.t = Math.min(1, journey.t + step / 1.6)
+      const eased = journey.t < 0.5 ? 2 * journey.t * journey.t : 1 - ((-2 * journey.t + 2) ** 2) / 2
+      movement.current[0] += (ELEVATOR.x - movement.current[0]) * Math.min(1, step * 5)
+      movement.current[2] += (ELEVATOR.z - movement.current[2]) * Math.min(1, step * 5)
+      movement.current[1] = journey.fromY + (journey.toY - journey.fromY) * eased
+      velocity.current = [0, 0, 0]
+      verticalSpeed.current = 0
+      camera.rotation.order = 'YXZ'
+      camera.rotation.y = 0
+      camera.rotation.x = 0
+      camera.position.set(...movement.current)
+      camera.updateMatrixWorld()
+      if (journey.t >= 1) {
+        movement.current[1] = journey.toY
+        ride.current = null
+      }
+      return
+    }
     if (!movement.current.every(Number.isFinite)) {
       movement.current = [0, baseHeight + 1.7, SPAWN_Z]
       velocity.current = [0, 0, 0]
@@ -382,7 +422,7 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     <MallShell project={project} floors={floors} mallLength={mallLength} showRoof={mode !== 'editor'} night={sky.phase === 'night'} onPickWall={wallPickHandler} />
     <AtriumGarden mallLength={mallLength} />
     <DirectoryTotems mallLength={mallLength} floors={floors} />
-    <Escalators floors={floors} quality={quality} />
+    <GlassElevator floors={floors} floorId={floorId} quality={quality} night={sky.phase === 'night'} />
     {visibleShops.map((shop) => <Shop
       key={shop.id}
       project={project}
@@ -720,7 +760,6 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   const [location, setLocation] = useState(loadSkyLocation)
   const [photoViewer, setPhotoViewer] = useState(null)
   const [wallTarget, setWallTarget] = useState('all')
-  const [outsideImagery, setOutsideImagery] = useState(null)
   const photoClickRef = useRef(0)
   const walkInput = useRef({ forward: 0, side: 0 })
   const quality = useMemo(detectRenderQuality, [])
@@ -774,6 +813,11 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   const totalShelves = useMemo(() => project.shops?.reduce((count, item) => count + item.aisles.reduce((n, row) => n + row.shelves.length, 0), 0) || 0, [project])
   const floors = project.floors?.length ? project.floors : [{ id: 'floor-1', name: 'Ground floor' }]
   const activeFloor = floors.find((floor) => floor.id === activeFloorId) || floors[0]
+  const handleElevatorArrive = useCallback((nextFloorId) => {
+    const next = floors.find((floor) => floor.id === nextFloorId)
+    setActiveFloorId(nextFloorId)
+    setToast(next ? `Lift · ${next.name}` : 'Lift')
+  }, [floors])
   const skyMode = project.design?.skyMode || 'auto'
   const sky = useMemo(() => getSkyState(skyMode, now, location), [skyMode, now, location])
   const clockLabel = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -1290,7 +1334,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
             setRightOpen(true)
             setLeftOpen(false)
           }
-        }} onHoverShelf={setHoveredShelf} onInteract={interactWithShelf} onPointerLockError={handlePointerLockError} onNavigationComplete={handleNavigationComplete} hiddenShops={hiddenShops} mode={mode} floorId={activeFloor.id} cameraResetToken={cameraResetToken} destination={destination} destinationToken={destinationToken} displaysByShelf={activeSlots} imagesById={imageMap} onPointerLockChange={handlePointerLockChange} onContextLost={() => setSceneIssue('context')} quality={quality} walkInput={walkInput} sky={sky} onOpenPhoto={openPhoto} suppressPointerLock={photoClickRef} onPickWall={pickWall} onImageryReady={setOutsideImagery} /></Suspense></Canvas>
+        }} onHoverShelf={setHoveredShelf} onInteract={interactWithShelf} onPointerLockError={handlePointerLockError} onNavigationComplete={handleNavigationComplete} hiddenShops={hiddenShops} mode={mode} floorId={activeFloor.id} cameraResetToken={cameraResetToken} destination={destination} destinationToken={destinationToken} displaysByShelf={activeSlots} imagesById={imageMap} onPointerLockChange={handlePointerLockChange} onContextLost={() => setSceneIssue('context')} quality={quality} walkInput={walkInput} sky={sky} onOpenPhoto={openPhoto} suppressPointerLock={photoClickRef} onPickWall={pickWall} onElevatorArrive={handleElevatorArrive} /></Suspense></Canvas>
           </SceneErrorBoundary>}
           <div className="viewport-label"><span className={`live-dot${mode === 'outside' ? ' live-dot-outside' : ''}`} /> {mode === 'walk' ? 'FIRST-PERSON WALK' : mode === 'outside' ? FINIS_LABEL.toUpperCase() : '3D EDITOR'} <span className="viewport-label-dot">·</span> {mode === 'outside' ? 'OUTSIDE' : activeFloor.name.toUpperCase()}</div>
           {(mode === 'walk' || mode === 'outside') && (
@@ -1308,9 +1352,9 @@ export default function MallEditor({ project, onBack, onUpdate }) {
               <div className="walk-hint">
                 {mode === 'outside'
                   ? <><b>WASD</b> walk <span /><b>SHIFT</b> run <span /><b>SPACE</b> jump <span /><b>ESC</b> release mouse <button onClick={goInside}>Enter the mall</button></>
-                  : <><b>WASD</b> move <span /><b>SHIFT</b> sprint <span /><b>SPACE</b> jump <span /><b>E</b> interact {!pointerLocked && <button onClick={startWalking}>Start walking</button>}</>}
+                  : <><b>WASD</b> move <span /><b>SHIFT</b> sprint <span /><b>SPACE</b> jump <span /><b>E</b> interact <span /><b>E</b> at the lift rides up {!pointerLocked && <button onClick={startWalking}>Start walking</button>}</>}
               </div>
-              {mode === 'outside' && <div className="outside-credit">{FINIS.name}, {FINIS.county} · {outsideImagery ? FINIS_IMAGERY_ATTRIBUTION : 'Painted landscape'}</div>}
+              {mode === 'outside' && <div className="outside-credit">{FINIS.name}, {FINIS.county} · 3D buildings © {FINIS_BUILDINGS_SOURCE}</div>}
               <TouchWalkPad input={walkInput} />
               {pointerLockError && <div className="walk-error" role="alert">{pointerLockError}</div>}
             </>
