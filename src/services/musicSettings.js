@@ -1,13 +1,29 @@
 export const MUSIC_STORAGE_KEY = 'vms.music.v1'
-export const MUSIC_DEFAULTS = { volume: 0.42, enabled: false, trackName: '', loop: true }
+export const MUSIC_DEFAULTS = {
+  volume: 0.42,
+  enabled: false,
+  trackName: '',
+  loop: true,
+  source: 'file',
+  streamUrl: '',
+  artist: '',
+  artwork: '',
+}
+
+const httpsUrl = (value) => typeof value === 'string' && value.startsWith('https://') ? value.slice(0, 900) : ''
 
 export function normalizeMusicSettings(input = {}) {
   const volume = Number(input?.volume)
+  const source = input?.source === 'stream' && httpsUrl(input?.streamUrl) ? 'stream' : 'file'
   return {
     volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : MUSIC_DEFAULTS.volume,
     enabled: Boolean(input?.enabled),
     trackName: typeof input?.trackName === 'string' ? input.trackName.slice(0, 120) : '',
     loop: input?.loop === undefined ? MUSIC_DEFAULTS.loop : Boolean(input.loop),
+    source,
+    streamUrl: source === 'stream' ? httpsUrl(input.streamUrl) : '',
+    artist: typeof input?.artist === 'string' ? input.artist.slice(0, 120) : '',
+    artwork: httpsUrl(input?.artwork),
   }
 }
 

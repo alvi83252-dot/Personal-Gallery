@@ -534,7 +534,6 @@ export default function MallInterior({
   return <group>
     <Structure floors={floors} mallLength={mallLength} quality={quality} />
     {showCeiling && <Ceilings floors={floors} mallLength={mallLength} quality={quality} night={night} />}
-    <Escalators floors={floors} mallLength={mallLength} quality={quality} />
     <Pendants floors={floors} mallLength={mallLength} quality={quality} night={night} />
     <SeatingAreas floors={floors} mallLength={mallLength} quality={quality} />
     <Wayfinding floors={floors} mallLength={mallLength} shops={project?.shops} quality={quality} />

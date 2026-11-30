@@ -1,5 +1,5 @@
 import { Component, Suspense, useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import {
   BackSide,
@@ -19,6 +19,8 @@ import {
 } from 'three'
 import { FINIS } from '../data/finis.js'
 import FinisBuildings from './finisVillage.jsx'
+import SlidingDoors from './SlidingDoors.jsx'
+import { getNeonMaterial } from './neon.jsx'
 
 /*
  * CC0 models (no attribution required) from 3dassets.dev, baked into the repo:
@@ -280,6 +282,8 @@ const MAT = {
   roadPaint: new MeshStandardMaterial({ color: '#e8e5dc', roughness: 0.72 }),
   wood: new MeshStandardMaterial({ color: '#8d6b45', roughness: 0.82 }),
   soil: new MeshStandardMaterial({ color: '#463a2c', roughness: 0.98 }),
+  tactile: new MeshStandardMaterial({ color: '#c9a24a', roughness: 0.86 }),
+  tactileStud: new MeshStandardMaterial({ color: '#d8b25c', roughness: 0.8 }),
   foliage: new MeshStandardMaterial({ color: '#4d6b3d', roughness: 0.94 }),
   frame: new MeshStandardMaterial({ color: '#dde1e3', roughness: 0.32, metalness: 0.6, envMapIntensity: 1.4 }),
   dark: new MeshStandardMaterial({ color: '#22292e', roughness: 0.5, metalness: 0.3 }),
@@ -624,58 +628,36 @@ function FlowerBed({ position, width = 3.4, depth = 3.4, seed = 1 }) {
   </group>
 }
 
-/* Automatic sliding doors: the leaves part as you walk up to the entrance. */
+/* Automatic sliding doors: glazed leaves with aluminium frames, gaskets,
+ * kick plates, handles, a head track, a sensor and a status LED. They part as
+ * you walk up and close again once you leave. */
 function EntranceDoors({ night }) {
-  const { camera } = useThree()
-  const left = useRef()
-  const right = useRef()
-  const opening = useRef(0)
-
-  useFrame((_, delta) => {
-    const distance = Math.hypot(camera.position.x, camera.position.z - (MALL_FRONT_Z - 0.5))
-    const target = distance < 11 ? 1 : 0
-    opening.current += (target - opening.current) * Math.min(1, delta * 3.4)
-    if (left.current) left.current.position.x = -(0.85 + opening.current * 1.62)
-    if (right.current) right.current.position.x = 0.85 + opening.current * 1.62
-  })
-
+  const neon = night ? 1 : 0
   return <group position={[0, 0, MALL_FRONT_Z - 0.35]}>
-    {/* portal frame and threshold */}
-    <mesh position={[0, 0.04, 0]} material={MAT.metal}>
-      <boxGeometry args={[4.6, 0.08, 0.42]} />
+    <SlidingDoors
+      width={4.2}
+      height={3.66}
+      openDistance={9}
+      glassMaterial={MAT.doorGlass}
+      frameMaterial={MAT.frame}
+      metalMaterial={MAT.metal}
+      darkMaterial={MAT.dark}
+      accent="#22e7ff"
+      neon={neon}
+      jambs
+      threshold
+    />
+    {/* ribbed entrance mat, lit apron and a warm interior spill */}
+    <mesh position={[0, 0.014, 1.2]} rotation={[-Math.PI / 2, 0, 0]} material={MAT.dark}>
+      <planeGeometry args={[4.6, 1.9]} />
     </mesh>
-    {[-1, 1].map((side) => <mesh key={`jamb-${side}`} position={[side * 2.22, 1.95, 0]} material={MAT.frame} castShadow>
-      <boxGeometry args={[0.16, 3.9, 0.3]} />
+    {Array.from({ length: 9 }, (_, index) => <mesh key={`mat-rib-${index}`} position={[-1.8 + index * 0.45, 0.02, 1.2]} rotation={[-Math.PI / 2, 0, 0]} material={MAT.metal}>
+      <planeGeometry args={[0.1, 1.7]} />
     </mesh>)}
-    <mesh position={[0, 3.86, 0]} material={MAT.frame}>
-      <boxGeometry args={[4.6, 0.16, 0.3]} />
+    <mesh position={[0, 0.03, -0.34]} material={MAT.metal}>
+      <boxGeometry args={[4.5, 0.02, 0.22]} />
     </mesh>
-    <mesh position={[0, 3.66, 0.05]} material={MAT.dark}>
-      <boxGeometry args={[1.1, 0.12, 0.12]} />
-    </mesh>
-    <mesh position={[0, 3.66, 0.12]} material={night ? MAT.lightStrip : MAT.lamp}>
-      <boxGeometry args={[0.16, 0.04, 0.02]} />
-    </mesh>
-    {[
-      { ref: left, side: -1 },
-      { ref: right, side: 1 },
-    ].map((leaf) => <group key={leaf.side} ref={leaf.ref} position={[leaf.side * 0.85, 0, 0]}>
-      <mesh position={[0, 1.9, 0]} material={MAT.doorGlass}>
-        <boxGeometry args={[1.62, 3.66, 0.04]} />
-      </mesh>
-      <mesh position={[0, 0.12, 0]} material={MAT.frame}>
-        <boxGeometry args={[1.66, 0.2, 0.1]} />
-      </mesh>
-      <mesh position={[0, 3.7, 0]} material={MAT.frame}>
-        <boxGeometry args={[1.66, 0.12, 0.1]} />
-      </mesh>
-      <mesh position={[leaf.side * 0.79, 1.9, 0]} material={MAT.frame}>
-        <boxGeometry args={[0.07, 3.6, 0.1]} />
-      </mesh>
-      <mesh position={[leaf.side * 0.64, 1.35, 0.05]} material={MAT.metal}>
-        <boxGeometry args={[0.04, 1.0, 0.04]} />
-      </mesh>
-    </group>)}
+    {neon > 0 && <pointLight position={[0, 3.4, 2.6]} intensity={16} distance={13} decay={2} color="#b8ecff" />}
   </group>
 }
 
@@ -755,6 +737,10 @@ function MallEnvelope({ mallLength, floors, name, night }) {
       <mesh position={[side * 14.05, height - 0.26, front + 0.1]} material={MAT.frame}>
         <boxGeometry args={[15.7, 0.3, 0.3]} />
       </mesh>
+      {/* magenta neon line where the glazing meets the parapet */}
+      <mesh position={[side * 14.05, height - 0.5, front + 0.16]} material={getNeonMaterial('#ff2f92', night ? 1 : 0)}>
+        <boxGeometry args={[15.4, 0.03, 0.03]} />
+      </mesh>
     </group>)}
 
     <Instances items={mullions} geometry={UNIT_BOX} material={MAT.frame} castShadow />
@@ -813,6 +799,10 @@ function MallEnvelope({ mallLength, floors, name, night }) {
       </mesh>
       <mesh position={[0, -0.19, 0]} material={MAT.lightStrip}>
         <boxGeometry args={[14.6, 0.04, 4.1]} />
+      </mesh>
+      {/* neon lip on the canopy after dark */}
+      <mesh position={[0, -0.02, 2.33]} material={getNeonMaterial('#22e7ff', night ? 1 : 0)}>
+        <boxGeometry args={[15.1, 0.035, 0.035]} />
       </mesh>
       {[-1, 1].map((side) => <mesh key={side} position={[side * 6.6, -2.35, -0.2]} material={MAT.metal} castShadow>
         <cylinderGeometry args={[0.12, 0.12, 4.4, 10]} />
@@ -984,7 +974,179 @@ function Forecourt({ quality, night }) {
     {[-16, -2, 14, 30].map((x) => <LampPost key={`lamp-plaza-${x}`} position={[x, 0, -37.4]} intensity={night ? 1 : 0} />)}
     {quality !== 'low' && [-1, 1].map((side) => <Prop key={`hedge-${side}`}><Tree position={[side * 21.6, 0, -34]} scale={0.9} variety={1} /></Prop>)}
     <LampPost position={[7.4, 0, -19.6]} intensity={night ? 1 : 0} height={5.4} double />
+    {/* bike stands, bins and a bench by the doors keep the forecourt lived in */}
+    <BikeRack position={[-13.6, 0, -24.4]} />
+    <BikeRack position={[13.6, 0, -24.4]} rotation={Math.PI} />
+    <LitterBin position={[-8.2, 0, -21.4]} />
+    <LitterBin position={[8.2, 0, -21.4]} />
+    <LitterBin position={[11.9, 0, -33.4]} />
+    <TactileStrip position={[-2.6, 0.06, -40.1]} length={2.2} width={0.62} />
+    <TactileStrip position={[-2.6, 0.06, -55.6]} length={2.2} width={0.62} />
+    <PedestrianSignal position={[2.9, 0, -40.4]} rotation={Math.PI} night={night} />
+    <PedestrianSignal position={[2.9, 0, -55.4]} night={night} />
+    <BusShelter position={[38, 0, -41.2]} rotation={Math.PI} night={night} />
   </group>
+}
+
+function LitterBin({ position }) {
+  return <group position={position}>
+    <mesh position={[0, 0.44, 0]} material={MAT.dark} castShadow>
+      <cylinderGeometry args={[0.24, 0.2, 0.88, 16]} />
+    </mesh>
+    <mesh position={[0, 0.9, 0]} material={MAT.metal} castShadow>
+      <cylinderGeometry args={[0.27, 0.27, 0.07, 16]} />
+    </mesh>
+    <mesh position={[0, 0.96, 0.02]} material={MAT.dark}>
+      <cylinderGeometry args={[0.13, 0.13, 0.03, 12]} />
+    </mesh>
+    <mesh position={[0, 0.24, 0]} material={MAT.metal}>
+      <cylinderGeometry args={[0.23, 0.23, 0.025, 16]} />
+    </mesh>
+  </group>
+}
+
+function BikeRack({ position, rotation = 0 }) {
+  return <group position={position} rotation={[0, rotation, 0]}>
+    <mesh position={[0, 0.02, 0]} material={MAT.concrete} receiveShadow>
+      <boxGeometry args={[1.5, 0.04, 0.6]} />
+    </mesh>
+    {[-0.42, 0, 0.42].map((x) => <mesh key={x} position={[x, 0.37, 0]} material={MAT.metal} castShadow>
+      <torusGeometry args={[0.3, 0.028, 6, 18, Math.PI]} />
+    </mesh>)}
+  </group>
+}
+
+/* Yellow tactile paving with a grid of raised studs at every crossing landing. */
+function TactileStrip({ position, rotation = 0, length = 2.2, width = 0.62 }) {
+  const studs = useMemo(() => {
+    const list = []
+    const columns = Math.max(2, Math.round(length / 0.16))
+    const rows = Math.max(2, Math.round(width / 0.16))
+    for (let column = 0; column < columns; column += 1) {
+      for (let row = 0; row < rows; row += 1) {
+        list.push({
+          x: -length / 2 + 0.09 + column * ((length - 0.18) / (columns - 1)),
+          y: 0.028,
+          z: -width / 2 + 0.09 + row * ((width - 0.18) / (rows - 1)),
+          size: 0.045,
+        })
+      }
+    }
+    return list
+  }, [length, width])
+  return <group position={position} rotation={[0, rotation, 0]}>
+    <mesh position={[0, 0.005, 0]} material={MAT.tactile} receiveShadow>
+      <boxGeometry args={[length, 0.02, width]} />
+    </mesh>
+    <Instances items={studs} geometry={UNIT_SPHERE} material={MAT.tactileStud} />
+  </group>
+}
+
+function PedestrianSignal({ position, rotation = 0, night }) {
+  const green = useMemo(() => new MeshStandardMaterial({ color: '#2b3a30', emissive: new Color('#3dff8b'), emissiveIntensity: night ? 2.4 : 0.25, toneMapped: false }), [night])
+  const red = useMemo(() => new MeshStandardMaterial({ color: '#3a2a29', emissive: new Color('#ff4a3d'), emissiveIntensity: night ? 2.4 : 0.2, toneMapped: false }), [night])
+  return <group position={position} rotation={[0, rotation, 0]}>
+    <mesh position={[0, 1.8, 0]} material={MAT.frame} castShadow>
+      <cylinderGeometry args={[0.07, 0.09, 3.6, 10]} />
+    </mesh>
+    <mesh position={[0, 3.25, 0]} material={MAT.dark} castShadow>
+      <boxGeometry args={[0.32, 0.72, 0.26]} />
+    </mesh>
+    <mesh position={[0, 3.42, 0.14]} material={red}>
+      <boxGeometry args={[0.15, 0.16, 0.012]} />
+    </mesh>
+    <mesh position={[0, 3.11, 0.14]} material={green}>
+      <boxGeometry args={[0.15, 0.16, 0.012]} />
+    </mesh>
+    <mesh position={[0, 3.62, 0.13]} material={MAT.frame}>
+      <boxGeometry args={[0.38, 0.03, 0.28]} />
+    </mesh>
+    <mesh position={[0.18, 2.2, 0.06]} material={MAT.dark}>
+      <boxGeometry args={[0.12, 0.2, 0.06]} />
+    </mesh>
+  </group>
+}
+
+/* A glazed bus shelter on the road side, with a lit roof and a night panel. */
+function BusShelter({ position, rotation = 0, night }) {
+  const panel = adBoard(1)
+  return <group position={position} rotation={[0, rotation, 0]}>
+    <mesh position={[0, 0.03, 0]} material={MAT.concrete} receiveShadow>
+      <boxGeometry args={[5.6, 0.06, 2.2]} />
+    </mesh>
+    {[-2.2, 0, 2.2].map((x) => <mesh key={x} position={[x, 1.34, -0.7]} material={MAT.frame} castShadow>
+      <boxGeometry args={[0.09, 2.68, 0.09]} />
+    </mesh>)}
+    <mesh position={[0, 2.72, -0.05]} material={MAT.frame} castShadow>
+      <boxGeometry args={[5.6, 0.1, 2.3]} />
+    </mesh>
+    <mesh position={[0, 2.65, -0.05]} material={night ? MAT.lightStrip : MAT.frame}>
+      <boxGeometry args={[5.0, 0.03, 1.9]} />
+    </mesh>
+    <mesh position={[0, 1.4, -1.02]} material={MAT.curtainGlass}>
+      <boxGeometry args={[5.2, 2.5, 0.04]} />
+    </mesh>
+    <mesh position={[0, 0.48, -0.58]} material={MAT.wood} castShadow>
+      <boxGeometry args={[4.4, 0.08, 0.44]} />
+    </mesh>
+    {[-1.6, 1.6].map((x) => <mesh key={`leg-${x}`} position={[x, 0.24, -0.58]} material={MAT.metal}>
+      <boxGeometry args={[0.08, 0.48, 0.4]} />
+    </mesh>)}
+    <mesh position={[2.25, 2.0, 0.9]} material={MAT.frame} castShadow>
+      <boxGeometry args={[0.08, 1.5, 0.08]} />
+    </mesh>
+    <mesh position={[2.25, 2.86, 0.9]} material={MAT.dark}>
+      <boxGeometry args={[0.95, 0.62, 0.08]} />
+    </mesh>
+    <mesh position={[2.25, 2.86, 0.95]}>
+      <planeGeometry args={[0.86, 0.54]} />
+      <meshStandardMaterial map={panel} emissiveMap={panel} emissive="#ffe9c4" emissiveIntensity={night ? 0.9 : 0.25} toneMapped={false} />
+    </mesh>
+    {night && <pointLight position={[0, 2.5, 0]} intensity={7} distance={7} decay={2} color="#ffe4b8" />}
+  </group>
+}
+
+/* Rain and snow around the forecourt. Kept in front of the mall facade so the
+ * interior never sees precipitation through the roof. */
+function Precipitation({ kind = 'rain', count = 700 }) {
+  const reference = useRef(null)
+  const geometry = useMemo(() => {
+    const positions = new Float32Array(count * 3)
+    const random = seeded(kind === 'snow' ? 71 : 53)
+    for (let index = 0; index < count; index += 1) {
+      positions[index * 3] = (random() - 0.5) * 150
+      positions[index * 3 + 1] = random() * 32
+      positions[index * 3 + 2] = -76 + random() * 62
+    }
+    const buffer = new BufferGeometry()
+    buffer.setAttribute('position', new Float32BufferAttribute(positions, 3))
+    return buffer
+  }, [count, kind])
+  useFrame((_, delta) => {
+    const attribute = reference.current?.geometry?.attributes?.position
+    if (!attribute) return
+    const array = attribute.array
+    const snow = kind === 'snow'
+    const step = Math.min(delta, 0.05)
+    for (let index = 0; index < count; index += 1) {
+      const offset = index * 3
+      array[offset + 1] -= (snow ? 1.5 : 12.5) * step * (0.7 + (index % 7) * 0.09)
+      if (snow) array[offset] += Math.sin((array[offset + 1] + index) * 0.7) * step * 0.5
+      if (array[offset + 1] < 0) array[offset + 1] += 32
+    }
+    attribute.needsUpdate = true
+  })
+  return <points ref={reference} geometry={geometry} frustumCulled={false}>
+    <pointsMaterial
+      size={kind === 'snow' ? 0.085 : 0.032}
+      color={kind === 'snow' ? '#ffffff' : '#bdd6e6'}
+      transparent
+      opacity={kind === 'snow' ? 0.85 : 0.5}
+      depthWrite={false}
+      sizeAttenuation
+      toneMapped={false}
+    />
+  </points>
 }
 
 /* ---------------------------------------------------------------------------
@@ -1065,7 +1227,7 @@ void main() {
 }
 `
 
-export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false }) {
+export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false, weather = null, season = null }) {
   const uniforms = useMemo(() => ({
     topColor: { value: new Color(sky.skyTop) },
     horizonColor: { value: new Color(sky.skyHorizon) },
@@ -1073,6 +1235,27 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
 
   const night = sky.phase === 'night'
   const high = quality === 'high'
+  /* Season is visible on the ground, not just in the sky: spring greens, a
+   * bleached summer meadow, autumn straw and a snow-pale winter field. */
+  const seasonTint = season === 'winter' ? '#dbe6e9' : season === 'autumn' ? '#cda76f' : season === 'spring' ? '#cfe3b6' : '#ffffff'
+  const grassMaterial = useMemo(() => {
+    const material = MAT.grass.clone()
+    material.color = new Color(seasonTint)
+    return material
+  }, [seasonTint])
+  const fieldMaterial = useMemo(() => {
+    const material = MAT.grassField.clone()
+    material.color = material.color.clone().lerp(new Color(seasonTint), 0.45)
+    return material
+  }, [seasonTint])
+  const hillsMaterial = useMemo(() => {
+    const material = HILL_MATERIAL.clone()
+    if (season === 'winter') material.color.set('#8b9b9c')
+    else if (season === 'autumn') material.color.set('#7e6a40')
+    else if (season === 'spring') material.color.set('#628041')
+    return material
+  }, [season])
+  const precipitationKind = weather && (weather.kind === 'snow' || weather.kind === 'storm' || weather.kind === 'rain') ? (weather.kind === 'snow' ? 'snow' : 'rain') : null
   const villageCount = quality === 'low' ? 16 : quality === 'medium' ? 30 : 46
 
   const village = useMemo(() => {
@@ -1109,29 +1292,30 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {sky.stars > 0 && <StarField opacity={sky.stars} />}
 
     {/* meadow and farmland instead of one pale plane */}
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.3, -60]} receiveShadow material={tiled('meadow', MAT.grass, 260, 260)}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.3, -60]} receiveShadow material={tiled(`meadow-${season || 'summer'}`, grassMaterial, 260, 260)}>
       <planeGeometry args={[2600, 2600]} />
     </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-190, -0.24, -80]} receiveShadow material={tiled('field-a', MAT.grassField, 40, 90)}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-190, -0.24, -80]} receiveShadow material={tiled(`field-a-${season || 'summer'}`, fieldMaterial, 40, 90)}>
       <planeGeometry args={[150, 320]} />
     </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[186, -0.24, -110]} receiveShadow material={tiled('field-b', MAT.grassField, 40, 90)}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[186, -0.24, -110]} receiveShadow material={tiled(`field-b-${season || 'summer'}`, fieldMaterial, 40, 90)}>
       <planeGeometry args={[130, 300]} />
     </mesh>
-    {hillRing({ inner: 210, outer: 760, seed: 5, base: -1, height: 46, color: HILL_MATERIAL })}
+    {hillRing({ inner: 210, outer: 760, seed: 5, base: -1, height: 46, color: hillsMaterial })}
     {hillRing({ inner: 620, outer: 1180, seed: 17, base: 4, height: 105, color: RIDGE_MATERIAL, segments: 68, rings: 6 })}
 
     {/* the Crișul Negru and its bank */}
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-208, -0.16, 20]} material={MAT.water}>
       <planeGeometry args={[24, 520]} />
     </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-228, -0.2, 20]} material={tiled('river-bank', MAT.grass, 6, 120)}>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-228, -0.2, 20]} material={tiled(`river-bank-${season || 'summer'}`, grassMaterial, 6, 120)}>
       <planeGeometry args={[14, 520]} />
     </mesh>
 
     <Road />
     <CarPark night={night} quality={quality} />
-    <Forecourt quality={quality} night={night} />
+    <Forecourt quality={quality} night={night} season={season} />
+    {precipitationKind && quality !== 'low' && <Precipitation kind={precipitationKind} count={quality === 'high' ? 900 : 450} />}
     {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={night} />}
 
     <PylonSign mallName={project?.name} night={night} />

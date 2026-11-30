@@ -15,10 +15,12 @@ import {
   TextureLoader,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { FLOOR_HEIGHT, getAisleLocalZ, getEscalatorGap, getShopWorldPosition, getShelfLocalX } from './mallLayout.js'
+import { FLOOR_HEIGHT, getAisleLocalZ, getShopWorldPosition, getShelfLocalX } from './mallLayout.js'
 import { getSlotGrid, normalizeSlot } from '../features/scheduling/shelfSlots.js'
 import { getFloorFinishMaterial, getWallFinishId, getWallpaperMaterial } from '../data/wallpapers.js'
 import { getScaledTexture } from './materialsLibrary.js'
+import SlidingDoors from './SlidingDoors.jsx'
+import { NeonFrame, getNeonMaterial, neonColorFor } from './neon.jsx'
 
 // Shop floors are 0.18m marble slabs, so shelving stands on top of one.
 export const SHELF_BASE_Y = 0.18
@@ -300,7 +302,7 @@ const HIT_GEOMETRY = new BoxGeometry(1.42, HIT_HEIGHT, 0.32)
 const HIT_MATERIAL = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
 const SELECT_MATERIAL = new MeshBasicMaterial({ color: '#f0c780', transparent: true, opacity: 0.55, wireframe: true })
 
-function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerHitTarget, registerPhotoTarget = null, onOpenPhoto }) {
+function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerHitTarget, registerPhotoTarget = null, onOpenPhoto, neon = 0 }) {
   const woodRef = useRef(null)
   const metalRef = useRef(null)
   const tagRef = useRef(null)
@@ -379,7 +381,7 @@ function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerH
       <boxGeometry args={[1.46, HIT_HEIGHT, 0.94]} />
     </mesh>}
     {entries.map((entry) => entry.panels.map((panel) => (
-      <SceneAssetBoundary key={`${entry.id}-${panel.display.id}`} fallback={<MissingDisplay position={[entry.x, SHELF_BASE_Y, entry.z]} slot={panel.slot} />}>
+      <SceneAssetBoundary key={`${entry.id}-${panel.display.id}`} fallback={<MissingDisplay position={[entry.x, SHELF_BASE_Y, entry.z]} slot={panel.slot} neon={neon} neonIndex={entry.info.shelfNumber + panel.slot} />}>
         <Suspense fallback={null}>
           <DisplayImage
           display={panel.display}
@@ -387,6 +389,8 @@ function ShelfFieldBody({ entries, selectedShelfId, onSelect, onHover, registerH
           slot={panel.slot}
           position={[entry.x, SHELF_BASE_Y, entry.z]}
           registerPhotoTarget={registerPhotoTarget}
+          neon={neon}
+          neonIndex={entry.info.shelfNumber + panel.slot}
           onOpen={onOpenPhoto ? () => onOpenPhoto({
             src: panel.image.src,
             name: panel.image.name,
@@ -431,11 +435,12 @@ export function getShelfPanelPosition(slot) {
 /* One fixed panel size for every shelf, so a wide phone snapshot and a tall
  * studio poster both land as the same tidy panel. The texture is cropped from
  * the centre (the CSS equivalent of object-fit: cover) rather than squashed. */
-function MissingDisplay({ position, slot = 0 }) {
+function MissingDisplay({ position, slot = 0, neon = 0, neonIndex = 0 }) {
   const [panelX, panelY, panelZ] = getShelfPanelPosition(slot)
   return <group position={position}>
     <group position={[panelX, panelY, panelZ]}>
       <mesh material={MAT.frame}><boxGeometry args={[PANEL_FRAME_WIDTH, PANEL_FRAME_HEIGHT, 0.028]} /></mesh>
+      <NeonFrame width={PANEL_FRAME_WIDTH + 0.012} height={PANEL_FRAME_HEIGHT + 0.012} thickness={0.011} color={neonColorFor(neonIndex)} level={neon} z={0.012} />
       <mesh position={[0, 0, 0.018]} material={MAT.dark}><boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} /></mesh>
       <mesh position={[0, 0, 0.026]}><planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} /><meshStandardMaterial color="#d9d3c4" roughness={0.9} /></mesh>
       <mesh position={[0, 0.03, 0.028]}><planeGeometry args={[PANEL_WIDTH * 0.52, 0.014]} /><meshBasicMaterial color="#a49c8b" /></mesh>
@@ -444,7 +449,7 @@ function MissingDisplay({ position, slot = 0 }) {
   </group>
 }
 
-export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, onOpen = null, registerPhotoTarget = null }) {
+export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, onOpen = null, registerPhotoTarget = null, neon = 0, neonIndex = 0 }) {
   const texture = useLoader(TextureLoader, image.src)
   const photoRef = useRef(null)
   useLayoutEffect(() => {
@@ -481,6 +486,7 @@ export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, o
       <mesh material={MAT.frame}>
         <boxGeometry args={[PANEL_FRAME_WIDTH, PANEL_FRAME_HEIGHT, 0.028]} />
       </mesh>
+      <NeonFrame width={PANEL_FRAME_WIDTH + 0.012} height={PANEL_FRAME_HEIGHT + 0.012} thickness={0.011} color={neonColorFor(neonIndex)} level={neon} z={0.012} />
       <mesh position={[0, 0, 0.018]} material={MAT.dark}>
         <boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} />
       </mesh>
@@ -536,7 +542,7 @@ function useSignTexture({ title, subtitle, accent }) {
   return texture
 }
 
-export function ShopSign({ name, accent, subtitle, width = 5.4 }) {
+export function ShopSign({ name, accent, subtitle, width = 5.4, neon = 0 }) {
   const texture = useSignTexture({ title: name, subtitle, accent })
   const height = width * 0.25
   return <group>
@@ -547,7 +553,7 @@ export function ShopSign({ name, accent, subtitle, width = 5.4 }) {
       <planeGeometry args={[width, height]} />
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
-    <mesh position={[0, -height / 2 - 0.14, 0.04]} material={MAT.light}>
+    <mesh position={[0, -height / 2 - 0.14, 0.04]} material={neon > 0.05 ? getNeonMaterial(accent, neon) : MAT.light}>
       <boxGeometry args={[width * 0.94, 0.05, 0.06]} />
     </mesh>
   </group>
@@ -557,7 +563,7 @@ export function ShopSign({ name, accent, subtitle, width = 5.4 }) {
  * A shop: marble floor, glazed storefront on the corridor side, lit interior
  * ceiling, and instanced shelving.
  * ------------------------------------------------------------------------- */
-export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, onHoverShelf, registerHitTarget, registerPhotoTarget = null, displaysByShelf, imagesById, quality, showCeiling = true, onOpenPhoto = null, onPickWall = null }) {
+export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, onHoverShelf, registerHitTarget, registerPhotoTarget = null, displaysByShelf, imagesById, quality, showCeiling = true, onOpenPhoto = null, onPickWall = null, neon = 0 }) {
   const depth = shopDepth(shop)
   const halfDepth = depth / 2
   const shopIndex = project.shops.findIndex((item) => item.id === shop.id)
@@ -707,24 +713,22 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
       <boxGeometry args={[0.02, 0.03, 0.1]} />
     </mesh>
 
-    {/* automatic sliding leaves, floor track and entrance mat */}
-    {[-1, 1].map((side) => <group key={`leaf-${side}`}>
-      <mesh position={[facadeX, 1.56, side * 0.33]} material={MAT.storeGlass}>
-        <boxGeometry args={[0.03, 2.44, 0.66]} />
-      </mesh>
-      <mesh position={[facadeX, 0.36, side * 0.33]} material={MAT.frame}>
-        <boxGeometry args={[0.06, 0.1, 0.68]} />
-      </mesh>
-      <mesh position={[facadeX, 2.75, side * 0.33]} material={MAT.frame}>
-        <boxGeometry args={[0.06, 0.09, 0.68]} />
-      </mesh>
-      <mesh position={[facadeX, 1.56, side * 0.66]} material={MAT.frame}>
-        <boxGeometry args={[0.06, 2.44, 0.05]} />
-      </mesh>
-    </group>)}
-    <mesh position={[facadeX, 0.245, 0]} material={MAT.metal}>
-      <boxGeometry args={[0.34, 0.015, SHOP_ENTRY_HALF_WIDTH * 2]} />
-    </mesh>
+    {/* automatic sliding doors: glazed aluminium leaves that part as you walk up */}
+    <group position={[facadeX + corridorSide * 0.06, 0, 0]} rotation={[0, corridorSide * Math.PI / 2, 0]}>
+      <SlidingDoors
+        width={SHOP_ENTRY_HALF_WIDTH * 2}
+        height={2.52}
+        openDistance={5.2}
+        glassMaterial={MAT.storeGlass}
+        frameMaterial={MAT.frame}
+        metalMaterial={MAT.metal}
+        darkMaterial={MAT.dark}
+        accent={accent}
+        neon={neon}
+        jambs={false}
+        threshold={false}
+      />
+    </group>
     <mesh position={[facadeX + corridorSide * -0.42, 0.2, 0]} material={MAT.dark}>
       <boxGeometry args={[1.0, 0.03, SHOP_ENTRY_HALF_WIDTH * 2 - 0.12]} />
     </mesh>
@@ -737,8 +741,18 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
 
     {/* illuminated shop sign on the corridor facade */}
     <group position={[facadeX + corridorSide * 1.02, 4.05, 0]} rotation={[0, corridorSide > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}>
-      <ShopSign name={shop.name} accent={accent} subtitle={floor?.name || 'Retail'} width={Math.min(5.6, depth - 2)} />
+      <ShopSign name={shop.name} accent={accent} subtitle={floor?.name || 'Retail'} width={Math.min(5.6, depth - 2)} neon={neon} />
     </group>
+
+    {/* after dark the shopfront gets its own RGB neon: one tube under the canopy,
+        two vertical tubes at the entrance and a wash light on the corridor */}
+    <mesh position={[facadeX + corridorSide * 0.66, 2.72, 0]} material={getNeonMaterial(neon > 0.05 ? accent : '#3a4046', Math.max(0.01, neon))}>
+      <boxGeometry args={[0.045, 0.03, Math.max(1, depth - 1.0)]} />
+    </mesh>
+    {[-1, 1].map((side) => <mesh key={`neon-jamb-${side}`} position={[facadeX + corridorSide * 0.02, 1.55, side * (SHOP_ENTRY_HALF_WIDTH + 0.08)]} material={getNeonMaterial(neonColorFor(shopIndex + side), neon)}>
+      <boxGeometry args={[0.04, 2.5, 0.04]} />
+    </mesh>)}
+    {neon > 0.15 && quality !== 'low' && <pointLight position={[facadeX + corridorSide * 0.8, 2.35, 0]} intensity={neon * 7} distance={7.5} decay={2} color={accent} />}
 
     {/* accent pilasters at the shop ends */}
     {[-1, 1].map((side) => <mesh key={side} position={[facadeX + corridorSide * -0.1, 1.6, side * (halfDepth - 0.3)]} material={accentMat}>
@@ -753,6 +767,7 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
       registerHitTarget={registerHitTarget}
       registerPhotoTarget={registerPhotoTarget}
       onOpenPhoto={onOpenPhoto}
+      neon={neon}
     />
   </group>
 }
@@ -760,7 +775,7 @@ export function Shop({ project, shop, position, selectedShelfId, onSelectShelf, 
 /* ---------------------------------------------------------------------------
  * Structural shell: floor, skylight, balconies, fascia bands, entrance.
  * ------------------------------------------------------------------------- */
-export function MallShell({ project, floors, mallLength, showRoof, night = false, onPickWall = null, quality = 'high' }) {
+export function MallShell({ project, floors, mallLength, showRoof, night = false, onPickWall = null, quality = 'high', neon = 0 }) {
   const centerZ = mallLength / 2 - 10
   const corridorFinish = getWallFinishId(project.design, 'corridor')
   const atriumFinish = getWallFinishId(project.design, 'atrium')
@@ -789,14 +804,10 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
     {/* upper floors: walkway slab, edge fascia, glass balustrade, handrail */}
     {floors.slice(1).map((floor, index) => {
       const y = (index + 1) * FLOOR_HEIGHT
-      /* The escalator bank lands on this gallery, so its balustrade opens up
-       * where the top landing meets the walkway. */
-      const [gapStart, gapEnd] = getEscalatorGap(mallLength, index)
+      /* The galleries now use the glass lift instead of escalators, so the
+       * balustrade runs unbroken around the atrium. */
       const mallStart = centerZ - mallLength / 2
       const mallEnd = centerZ + mallLength / 2
-      const spans = []
-      if (gapStart > mallStart) spans.push([mallStart, Math.min(gapStart, mallEnd)])
-      if (gapEnd < mallEnd) spans.push([Math.max(gapEnd, mallStart), mallEnd])
       return <group key={floor.id}>
         {[-1, 1].map((side) => <group key={side}>
           {side === 1
@@ -810,22 +821,14 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
           <mesh position={[side * CORRIDOR_EDGE, y - 0.58, centerZ]} material={MAT.light}>
             <boxGeometry args={[0.06, 0.05, mallLength]} />
           </mesh>
-          {(side === 1 ? spans : [[mallStart, mallEnd]]).map(([from, to]) => <group key={`${from}-${to}`}>
-            <mesh position={[side * CORRIDOR_EDGE, y + 0.58, (from + to) / 2]} material={MAT.balustrade}>
-              <boxGeometry args={[0.05, 1.06, to - from]} />
+          <group>
+            <mesh position={[side * CORRIDOR_EDGE, y + 0.58, centerZ]} material={MAT.balustrade}>
+              <boxGeometry args={[0.05, 1.06, mallEnd - mallStart]} />
             </mesh>
-            <mesh position={[side * CORRIDOR_EDGE, y + 1.16, (from + to) / 2]} material={MAT.bronze}>
-              <boxGeometry args={[0.13, 0.08, to - from]} />
+            <mesh position={[side * CORRIDOR_EDGE, y + 1.16, centerZ]} material={MAT.bronze}>
+              <boxGeometry args={[0.13, 0.08, mallEnd - mallStart]} />
             </mesh>
-          </group>)}
-          {side === 1 && [gapStart, gapEnd].map((z) => <group key={`newel-${z}`} position={[side * CORRIDOR_EDGE, y, z]}>
-            <mesh position={[0, 0.6, 0]} material={MAT.bronze} castShadow>
-              <boxGeometry args={[0.11, 1.24, 0.11]} />
-            </mesh>
-            <mesh position={[0, 1.2, 0]} material={MAT.metal}>
-              <boxGeometry args={[0.16, 0.05, 0.16]} />
-            </mesh>
-          </group>)}
+          </group>
         </group>)}
       </group>
     })}
@@ -893,23 +896,21 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
           <boxGeometry args={[0.14, 3.8, 0.16]} />
         </mesh>
       </group>)}
-      {[-1, 1].map((side) => <group key={`door-${side}`}>
-        <mesh position={[side * 0.86, 1.88, 0]} material={MAT.storeGlass}>
-          <boxGeometry args={[1.66, 3.5, 0.04]} />
-        </mesh>
-        <mesh position={[side * 0.86, 0.1, 0]} material={MAT.frame}>
-          <boxGeometry args={[1.68, 0.14, 0.12]} />
-        </mesh>
-        <mesh position={[side * 0.86, 3.58, 0]} material={MAT.frame}>
-          <boxGeometry args={[1.68, 0.1, 0.12]} />
-        </mesh>
-        <mesh position={[side * 1.69, 1.88, 0]} material={MAT.frame}>
-          <boxGeometry args={[0.07, 3.56, 0.12]} />
-        </mesh>
-      </group>)}
-      <mesh position={[0, 0.055, 0]} material={MAT.metal}>
-        <boxGeometry args={[3.4, 0.05, 0.3]} />
-      </mesh>
+      <group position={[0, 0, 0.05]}>
+        <SlidingDoors
+          width={3.44}
+          height={3.5}
+          openDistance={7.5}
+          glassMaterial={MAT.storeGlass}
+          frameMaterial={MAT.frame}
+          metalMaterial={MAT.metal}
+          darkMaterial={MAT.dark}
+          accent="#22e7ff"
+          neon={neon}
+          jambs={false}
+          threshold
+        />
+      </group>
       <mesh position={[0, 3.3, 0.12]} material={MAT.dark}>
         <boxGeometry args={[1.0, 0.1, 0.1]} />
       </mesh>
@@ -922,6 +923,14 @@ export function MallShell({ project, floors, mallLength, showRoof, night = false
       <mesh position={[0, 3.62, 0.22]} material={MAT.light}>
         <boxGeometry args={[5.9, 0.06, 0.04]} />
       </mesh>
+      {/* RGB neon outline over the mall entrance, cyan across and pink down */}
+      <mesh position={[0, 3.74, 0.24]} material={getNeonMaterial('#22e7ff', neon)}>
+        <boxGeometry args={[6.4, 0.045, 0.045]} />
+      </mesh>
+      {[-3.2, 3.2].map((x) => <mesh key={`entry-neon-${x}`} position={[x, 1.95, 0.24]} material={getNeonMaterial('#ff2f92', neon)}>
+        <boxGeometry args={[0.045, 3.62, 0.045]} />
+      </mesh>)}
+      {neon > 0.15 && <pointLight position={[0, 3.15, 2.4]} intensity={neon * 9} distance={10} decay={2} color="#9fe4ff" />}
     </group>
 
     {/* far end wall, finished in the selected wallpaper */}
@@ -967,18 +976,81 @@ function BalconySlab({ y, centerZ, mallLength }) {
  * A scenic glass lift: the shaft is glazed on all four sides so riders watch
  * the mall, the entrance and the village outside as the cab travels.
  * ------------------------------------------------------------------------- */
-export function GlassElevator({ floors, floorId, quality = 'high', night = false }) {
+/* A real lift button: a lit floor number inside a bronze bezel. The invisible
+ * hit proxy is what the centre reticle raycast aims at, so the button works
+ * while the mouse is locked. */
+function LiftButton({ floor, index, count, current, registerLiftTarget }) {
+  const hit = useRef(null)
+  useEffect(() => {
+    const mesh = hit.current
+    if (!mesh || !registerLiftTarget) return undefined
+    mesh.userData.floorId = floor.id
+    mesh.userData.floorName = floor.name
+    return registerLiftTarget(mesh)
+  }, [floor.id, floor.name, registerLiftTarget])
+  return <group position={[0, -index * 0.15 - (count - 1) * 0.075, 0]}>
+    <mesh ref={hit}>
+      <boxGeometry args={[0.2, 0.14, 0.03]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+    </mesh>
+    <mesh position={[0, 0, -0.006]} material={MAT.bronze}>
+      <boxGeometry args={[0.2, 0.14, 0.024]} />
+    </mesh>
+    <mesh position={[0, 0, 0.012]}>
+      <boxGeometry args={[0.14, 0.085, 0.012]} />
+      <meshStandardMaterial color="#1c2329" emissive={new Color(current ? '#3dff8b' : '#ffb45c')} emissiveIntensity={current ? 2.2 : 0.7} roughness={0.36} metalness={0.25} toneMapped={false} />
+    </mesh>
+    <mesh position={[0, 0, 0.02]} material={MAT.bronze}>
+      <boxGeometry args={[0.055, 0.012, 0.006]} />
+    </mesh>
+  </group>
+}
+
+const liftLabelCache = new Map()
+function liftLabelTexture(index) {
+  if (typeof document === 'undefined') return null
+  const key = `lift-floor-${index}`
+  if (liftLabelCache.has(key)) return liftLabelCache.get(key)
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 64
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.fillStyle = '#10161c'
+  context.fillRect(0, 0, 256, 64)
+  context.fillStyle = '#ffc46b'
+  context.font = '700 42px "DM Sans", Arial, sans-serif'
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillText(String(index + 1).padStart(2, '0'), 128, 34)
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  liftLabelCache.set(key, texture)
+  return texture
+}
+
+export function GlassElevator({ floors, floorId, quality = 'high', night = false, registerLiftTarget = null }) {
   const cab = useRef(null)
+  const cabDoorLeft = useRef(null)
+  const cabDoorRight = useRef(null)
+  const cabOpening = useRef(0)
   const floorIndex = Math.max(0, floors.findIndex((floor) => floor.id === floorId))
   const topFloor = Math.max(1, floors.length - 1) * FLOOR_HEIGHT
   const shaftHeight = topFloor + 3.6
   const half = ELEVATOR.half
   const cabHalf = ELEVATOR.cabHalf
+  const label = liftLabelTexture(floorIndex)
 
   useFrame((_, delta) => {
     if (!cab.current) return
     const target = floorIndex * FLOOR_HEIGHT + 0.02
     cab.current.position.y += (target - cab.current.position.y) * Math.min(1, delta * 3.4)
+    /* Doors only part once the cab has settled at a landing, exactly like a
+        real automatic lift, and close the moment it starts to move. */
+    const settled = Math.abs(cab.current.position.y - target) < 0.05
+    cabOpening.current += ((settled ? 1 : 0) - cabOpening.current) * Math.min(1, delta * (settled ? 2.8 : 7))
+    if (cabDoorLeft.current) cabDoorLeft.current.position.x = -0.44 - cabOpening.current * 0.5
+    if (cabDoorRight.current) cabDoorRight.current.position.x = 0.44 + cabOpening.current * 0.5
   })
 
   if (floors.length < 2) return null
@@ -1052,10 +1124,39 @@ export function GlassElevator({ floors, floorId, quality = 'high', night = false
           <boxGeometry args={[cabHalf * 2 - 0.12, 2.2, 0.03]} />
         </mesh>
       </group>)}
-      {/* sliding door leaves on the landing side */}
-      {[-1, 1].map((side) => <mesh key={`cab-door-${side}`} position={[side * 0.44, 1.14, cabHalf - 0.02]} material={MAT.storeGlass}>
-        <boxGeometry args={[0.84, 2.2, 0.04]} />
-      </mesh>)}
+      {/* automatic cab doors: glazed leaves with aluminium rails and a gasket */}
+      {[{ ref: cabDoorLeft, side: -1 }, { ref: cabDoorRight, side: 1 }].map((leaf) => <group key={leaf.side} ref={leaf.ref} position={[leaf.side * 0.44, 0, cabHalf - 0.02]}>
+        <mesh position={[0, 1.14, 0]} material={MAT.storeGlass}>
+          <boxGeometry args={[0.84, 2.2, 0.035]} />
+        </mesh>
+        <mesh position={[0, 2.18, 0]} material={MAT.frame}>
+          <boxGeometry args={[0.86, 0.08, 0.06]} />
+        </mesh>
+        <mesh position={[0, 0.08, 0]} material={MAT.frame}>
+          <boxGeometry args={[0.86, 0.16, 0.06]} />
+        </mesh>
+        {[-1, 1].map((edge) => <mesh key={edge} position={[edge * 0.41, 1.14, 0]} material={MAT.frame}>
+          <boxGeometry args={[0.05, 2.2, 0.06]} />
+        </mesh>)}
+        <mesh position={[0, 1.1, 0.032]} material={MAT.bronze}>
+          <boxGeometry args={[0.03, 0.72, 0.03]} />
+        </mesh>
+      </group>)}
+      {/* floor indicator above the doors */}
+      {label && <mesh position={[0, 2.06, cabHalf - 0.055]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[0.46, 0.12]} />
+        <meshBasicMaterial map={label} toneMapped={false} />
+      </mesh>}
+      {/* floor buttons inside the cab, wired to the reticle */}
+      <mesh position={[cabHalf - 0.3, 1.62, -cabHalf + 0.055]} material={MAT.frame}>
+        <boxGeometry args={[0.3, 0.56, 0.04]} />
+      </mesh>
+      <mesh position={[cabHalf - 0.3, 1.9, -cabHalf + 0.078]} material={MAT.bronze}>
+        <boxGeometry args={[0.22, 0.03, 0.008]} />
+      </mesh>
+      <group position={[cabHalf - 0.3, 1.76, -cabHalf + 0.09]}>
+        {floors.map((floor, index) => <LiftButton key={floor.id} floor={floor} index={index} count={floors.length} current={floor.id === floorId} registerLiftTarget={registerLiftTarget} />)}
+      </group>
       <mesh position={[0, 1.02, -cabHalf + 0.08]} material={MAT.bronze}>
         <boxGeometry args={[cabHalf * 2 - 0.3, 0.06, 0.06]} />
       </mesh>

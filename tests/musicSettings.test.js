@@ -22,6 +22,16 @@ test('volume is clamped and the track name is bounded', () => {
   assert.equal(normalizeMusicSettings({ trackName: 'x'.repeat(400) }).trackName.length, 120)
 })
 
+test('streamed catalogue tracks keep only https previews', () => {
+  const streamed = normalizeMusicSettings({ source: 'stream', streamUrl: 'https://audio.example/preview.mp3', artist: 'Artist', artwork: 'https://img.example/cover.jpg' })
+  assert.equal(streamed.source, 'stream')
+  assert.equal(streamed.streamUrl, 'https://audio.example/preview.mp3')
+  assert.equal(streamed.artist, 'Artist')
+  const insecure = normalizeMusicSettings({ source: 'stream', streamUrl: 'http://audio.example/preview.mp3' })
+  assert.equal(insecure.source, 'file')
+  assert.equal(insecure.streamUrl, '')
+})
+
 test('music settings round-trip and broken storage resets', () => {
   const storage = storageStub()
   saveMusicSettings({ volume: 0.31, enabled: true, trackName: 'lounge.mp3', loop: false }, storage)
