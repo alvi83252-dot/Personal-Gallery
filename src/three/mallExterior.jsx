@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { Component, Suspense, useMemo } from 'react'
 import { useGLTF } from '@react-three/drei'
 import { BackSide, BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace } from 'three'
 import { FINIS } from '../data/finis.js'
@@ -202,6 +202,31 @@ useGLTF.preload(MODELS.broadleaf)
 useGLTF.preload(MODELS.conifer)
 useGLTF.preload(MODELS.bench)
 useGLTF.preload(MODELS.hayBale)
+
+/*
+ * These props are decoration, so a blocked download or a corrupt file must cost
+ * us one model rather than the whole scene: each one loads behind its own
+ * Suspense and error boundary.
+ */
+class PropBoundary extends Component {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error) {
+    console.warn('A village prop could not be loaded; the rest of the scene keeps rendering.', error)
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+function Prop({ children }) {
+  return <Suspense fallback={null}><PropBoundary>{children}</PropBoundary></Suspense>
+}
 
 function Car({ position, rotation = 0, color = '#7a8288' }) {
       const paint = useMemo(() => std(color, { roughness: 0.35, metalness: 0.45 }), [color])
@@ -413,7 +438,7 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {[-6, -3, 3, 6].map((x) => <mesh key={`bollard-${x}`} position={[x, 0.5, -13.4]} material={MAT.dark}>
       <cylinderGeometry args={[0.12, 0.14, 1, 10]} />
     </mesh>)}
-    {[-9.2, 9.2].map((x, index) => <Bench key={`bench-${x}`} position={[x, 0, -20]} rotation={index === 0 ? Math.PI / 2 : -Math.PI / 2} />)}
+    {[-9.2, 9.2].map((x, index) => <Prop key={`bench-${x}`}><Bench position={[x, 0, -20]} rotation={index === 0 ? Math.PI / 2 : -Math.PI / 2} /></Prop>)}
 
     {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={sky.phase === 'night'} />}
 
@@ -421,8 +446,8 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {[-46, -16, 16, 46].map((x) => <LampPost key={`lamp-b-${x}`} position={[x, 0, -54]} intensity={lampIntensity} />)}
 
     <FinisBuildings mallLength={mallLength} quality={quality} />
-    {village.trees.map((tree, index) => <Tree key={`tree-${index}`} {...tree} />)}
-    {village.haystacks.map((stack, index) => <Haystack key={`hay-${index}`} {...stack} />)}
+    {village.trees.map((tree, index) => <Prop key={`tree-${index}`}><Tree {...tree} /></Prop>)}
+    {village.haystacks.map((stack, index) => <Prop key={`hay-${index}`}><Haystack {...stack} /></Prop>)}
 
     {/* fields and orchards with post-and-wire fences */}
     {quality === 'high' && Array.from({ length: 26 }, (_, index) => {

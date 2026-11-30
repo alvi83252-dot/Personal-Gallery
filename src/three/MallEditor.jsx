@@ -64,6 +64,11 @@ class SceneErrorBoundary extends Component {
   }
 
   componentDidCatch(error) {
+    /* `silent` guards optional assets: losing one must not blank the mall. */
+    if (this.props.silent) {
+      console.warn('An optional 3D asset could not be loaded; the rest of the scene keeps rendering.', error)
+      return
+    }
     console.error('The 3D mall view stopped rendering.', error)
     this.props.onError?.(error)
   }
@@ -398,9 +403,11 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     <fog attach="fog" args={mode === 'outside' ? [sky.fogColor, 90, 1500] : [sky.fogColor, sky.fogNear, sky.fogFar]} />
     {shadowsEnabled && <SoftShadows size={26} samples={9} focus={0.7} />}
     <SceneEnvironmentIntensity value={quality === 'high' ? 0.95 : 0.7} />
-    {quality === 'high' && sky.environment > 0 && <Suspense fallback={null}>
-      <Environment files="/environments/leadenhall_market_1k.hdr" background={false} resolution={128} />
-    </Suspense>}
+    {quality === 'high' && sky.environment > 0 && <SceneErrorBoundary silent>
+      <Suspense fallback={null}>
+        <Environment files="/environments/leadenhall_market_1k.hdr" background={false} resolution={128} />
+      </Suspense>
+    </SceneErrorBoundary>}
     <ambientLight intensity={sky.ambient * (quality === 'low' ? 1.25 : 1)} color={sky.ambientColor} />
     <hemisphereLight args={[sky.hemiSky, sky.hemiGround, sky.hemiIntensity]} />
     <directionalLight
@@ -1318,7 +1325,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
             <Canvas
               key={sceneKey}
               shadows={quality === 'high'}
-              camera={{ position: [0, 1.7, SPAWN_Z], fov: 74 }}
+              camera={{ position: [0, 1.7, SPAWN_Z], fov: 74, near: 0.1, far: 2500 }}
               dpr={quality === 'low' ? [0.75, 1] : [1, 1.35]}
               gl={{ antialias: quality === 'high', powerPreference: 'high-performance', stencil: false, toneMapping: ACESFilmicToneMapping, toneMappingExposure: 1.06 }}
               performance={{ min: 0.5 }}
