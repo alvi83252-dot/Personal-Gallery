@@ -135,11 +135,12 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
       return
     }
     if (mode === 'outside') {
-      movement.current = [0, 1.7, -20]
+      /* Step out onto the forecourt facing the entrance. */
+      movement.current = [0, 1.7, -34]
       velocity.current = [0, 0, 0]
       verticalSpeed.current = 0
       camera.position.set(...movement.current)
-      rotation.current = { yaw: 0, pitch: 0 }
+      rotation.current = { yaw: Math.PI, pitch: 0 }
       return
     }
     camera.position.set(0, baseHeight + 13, Math.max(26, mallViewDepth.current + 9))
@@ -330,7 +331,8 @@ function MallScene({ project, selectedShelfId, onSelectShelf, onHoverShelf, onIn
     const blocked = (x, z) => {
       if (mode === 'outside') {
         if (Math.abs(x) > 168 || z < -190 || z > 46) return true
-        return Math.abs(x) < 15.2 && z > -10.8 && z < maxDepth + 6
+        /* The mall itself is solid right out to its outer walls. */
+        return Math.abs(x) < 23 && z > -10.9 && z < mallLength - 9.6
       }
       if (Math.abs(x) > 13.6 || z < -9.5 || z > limitZ) return true
       return floorShops.some((shop) => {

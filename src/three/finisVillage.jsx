@@ -18,6 +18,12 @@ const WINDOW_TONE = new Color('#2b3037')
 /* Buildings directly under the mall or its forecourt would poke through it. */
 const underMall = (building, mallLength) => Math.abs(building.x) < 27 && building.z > -46 && building.z < mallLength + 14
 
+/* The dataset covers the whole commune; the view only needs the streets that
+ * read around the mall. Far outliers are also the source of oversized, blank
+ * silhouettes on the horizon. */
+const VILLAGE_RADIUS = 460
+const nearMall = (building) => Math.hypot(building.x, building.z) < 190
+
 function signedArea(ring) {
   let area = 0
   for (let index = 0; index < ring.length; index += 1) {
@@ -84,7 +90,9 @@ function buildVillage(buildings) {
       pushTriangle(wallPositions, wallColors, wall, a, c, d, outward)
     }
 
-    /* Front-facing windows on the longest wall, kept subtle at village scale. */
+    /* Windows break up every facade that stands near the mall; distant
+     * buildings only get them on their longest wall to stay cheap. */
+    const detailed = nearMall(building)
     let longest = 0
     let longestStart = 0
     for (let step = 0; step < points.length; step += 1) {
@@ -96,24 +104,27 @@ function buildVillage(buildings) {
         longestStart = step
       }
     }
-    if (longest > 5) {
-      const from = points[longestStart]
-      const to = points[(longestStart + 1) % points.length]
-      const alongX = (to[0] - from[0]) / longest
-      const alongZ = (to[1] - from[1]) / longest
+    for (let wallIndex = 0; wallIndex < points.length; wallIndex += 1) {
+      if (!detailed && wallIndex !== longestStart) continue
+      const from = points[wallIndex]
+      const to = points[(wallIndex + 1) % points.length]
+      const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+      if (length < 4) continue
+      const alongX = (to[0] - from[0]) / length
+      const alongZ = (to[1] - from[1]) / length
       const normalX = alongZ
       const normalZ = -alongX
-      const windows = Math.max(1, Math.min(4, Math.floor(longest / 3.4)))
+      const windows = Math.max(1, Math.min(detailed ? 12 : 4, Math.floor(length / 3.4)))
       for (let windowIndex = 0; windowIndex < windows; windowIndex += 1) {
         const t = (windowIndex + 0.5) / windows
-        const x = from[0] + (to[0] - from[0]) * t + normalX * 0.04
-        const z = from[1] + (to[1] - from[1]) * t + normalZ * 0.04
-        const halfWidth = Math.min(0.42, longest / windows * 0.22)
-        const y = Math.min(height - 0.6, height * 0.55)
-        const a = [x - alongX * halfWidth, y - 0.45, z - alongZ * halfWidth]
-        const b = [x + alongX * halfWidth, y - 0.45, z + alongZ * halfWidth]
-        const c = [x + alongX * halfWidth, y + 0.45, z + alongZ * halfWidth]
-        const d = [x - alongX * halfWidth, y + 0.45, z - alongZ * halfWidth]
+        const x = from[0] + (to[0] - from[0]) * t + normalX * 0.05
+        const z = from[1] + (to[1] - from[1]) * t + normalZ * 0.05
+        const halfWidth = Math.min(0.44, length / windows * 0.22)
+        const y = Math.min(height - 0.7, height * 0.58)
+        const a = [x - alongX * halfWidth, y - 0.48, z - alongZ * halfWidth]
+        const b = [x + alongX * halfWidth, y - 0.48, z + alongZ * halfWidth]
+        const c = [x + alongX * halfWidth, y + 0.48, z + alongZ * halfWidth]
+        const d = [x - alongX * halfWidth, y + 0.48, z - alongZ * halfWidth]
         pushTriangle(windowPositions, windowColors, WINDOW_TONE, a, b, c, [normalX, 0, normalZ])
         pushTriangle(windowPositions, windowColors, WINDOW_TONE, a, c, d, [normalX, 0, normalZ])
       }
@@ -189,7 +200,7 @@ const windowMaterial = new MeshStandardMaterial({ vertexColors: true, roughness:
 
 export default function FinisBuildings({ mallLength = 40, quality = 'high' }) {
   const geometries = useMemo(() => {
-    const usable = FINIS_BUILDINGS.filter((building) => !underMall(building, mallLength))
+    const usable = FINIS_BUILDINGS.filter((building) => !underMall(building, mallLength) && Math.hypot(building.x, building.z) < VILLAGE_RADIUS)
     const capped = quality === 'low'
       ? [...usable].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, 360)
       : usable
