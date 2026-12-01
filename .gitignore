@@ -1,5 +1,6 @@
 node_modules/
 dist/
+local-share/
 .env
 .env.*
 !.env.example

@@ -2,7 +2,7 @@ import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, 
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Environment, OrbitControls, SoftShadows } from '@react-three/drei'
 import { EffectComposer, Bloom, SSAO, Vignette } from '@react-three/postprocessing'
-import { ArrowLeft, ArrowRight, Box, CalendarDays, Check, ChevronRight, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Eye, EyeOff, Gauge, Grid2X2, ImagePlus, Layers3, MapPin, Maximize2, Minimize2, Palette, Pencil, Plus, RefreshCw, Redo2, RotateCcw, Save, Search, Settings2, Sparkles, Store, Sun, Trash2, Undo2, Upload, Play, Wrench, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Box, CalendarDays, Check, ChevronRight, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Eye, EyeOff, Gauge, Grid2X2, ImagePlus, Layers3, MapPin, Maximize2, Minimize2, Palette, Pencil, Plus, RefreshCw, Redo2, RotateCcw, Save, Search, Settings2, Share2, Sparkles, Store, Sun, Trash2, Undo2, Upload, Play, Wrench, X } from 'lucide-react'
 import { ACESFilmicToneMapping, PMREMGenerator, Vector2 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import useProjectDisplayImages from '../hooks/useProjectDisplayImages.js'
@@ -13,6 +13,8 @@ import { learnFromSchedule, learnFromWallpaper, loadProfile, recommend, saveProf
 import MallAssistant from '../components/MallAssistant.jsx'
 import PhotoViewer from '../components/PhotoViewer.jsx'
 import MusicControl from '../components/MusicControl.jsx'
+import useSharedDisplays from '../hooks/useSharedDisplays.js'
+import { publishSharedLayout } from '../services/sharedUploads.js'
 import ElevatorPanel from '../components/ElevatorPanel.jsx'
 import useLiveEnvironment from '../hooks/useLiveEnvironment.js'
 import { SEASON_LABELS, applyWeatherToSky } from '../services/weather.js'
@@ -985,8 +987,9 @@ function ScheduledDisplayList({ schedules, imagesById, project, selectedDate, ac
         <span>{location ? `${location.shop.name} · Aisle ${String(location.aisle.number).padStart(2, '0')} · Shelf ${String(location.shelf.number).padStart(2, '0')} · Panel ${panel + 1}` : 'Shelf no longer exists'}</span>
         <span>{formatScheduleDate(schedule.startDate)}{schedule.endDate ? ` — ${formatScheduleDate(schedule.endDate)}` : ' — No end date'}</span>
         <em className={stateClass}>{state}</em>
+        {schedule.shared && <em className="display-state display-state-shared">SHARED · {String(schedule.author || 'A visitor').toUpperCase()}</em>}
       </div>
-      <div className="scheduled-display-actions"><button title="Walk to this shelf" aria-label={`Walk to the shelf showing ${image?.name || 'this image'}`} onClick={() => onGo(schedule)}><MapPin size={14} /></button><button title="Edit or reschedule" aria-label={`Edit ${image?.name || 'scheduled image'}`} onClick={() => onEdit(schedule)}><Pencil size={14} /></button><button title="Delete image and scheduled display" aria-label={`Delete image and schedule for ${image?.name || 'scheduled image'}`} onClick={() => onDelete(schedule)}><Trash2 size={14} /></button></div>
+      <div className="scheduled-display-actions"><button title="Walk to this shelf" aria-label={`Walk to the shelf showing ${image?.name || 'this image'}`} onClick={() => onGo(schedule)}><MapPin size={14} /></button>{!schedule.shared && <button title="Edit or reschedule" aria-label={`Edit ${image?.name || 'scheduled image'}`} onClick={() => onEdit(schedule)}><Pencil size={14} /></button>}<button title={schedule.shared && !schedule.canDelete ? 'Only the person who uploaded this photo can delete it' : schedule.shared ? 'Delete this shared photo for every device' : 'Delete image and scheduled display'} aria-label={`Delete ${image?.name || 'scheduled image'}`} disabled={Boolean(schedule.shared) && !schedule.canDelete} onClick={() => onDelete(schedule)}><Trash2 size={14} /></button></div>
     </article>
   })}</div>
 }
@@ -1159,6 +1162,13 @@ export default function MallEditor({ project, onBack, onUpdate }) {
       // Preloading is optional; every asset has a fallback.
     }
   }, [])
+  /* The upload page runs on other devices, so it reads the shelf list from the
+     sharing server rather than from this browser's saved project. */
+  const shareLayoutKey = useMemo(() => (project.shops || []).map((item) => `${item.id}:${item.floorId}`).join('|'), [project.shops])
+  useEffect(() => {
+    if (!sharedDisplays.available) return
+    publishSharedLayout(project)
+  }, [sharedDisplays.available, shareLayoutKey])
   useEffect(() => {
     if (!toast) return undefined
     const timer = window.setTimeout(() => setToast(''), 7000)
@@ -1172,8 +1182,12 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   const undoStack = useRef([])
   const redoStack = useRef([])
   const { images, error: imageStorageError, loading: imagesLoading, refresh: refreshImages } = useProjectDisplayImages(project.id)
-  const imageMap = useMemo(() => new Map(images.map((image) => [image.id, image])), [images])
-  const schedules = project.displaySchedules || []
+  const sharedDisplays = useSharedDisplays(project)
+  const localSchedules = project.displaySchedules || []
+  const imageMap = useMemo(() => new Map([...images, ...sharedDisplays.images].map((image) => [image.id, image])), [images, sharedDisplays.images])
+  /* Photos uploaded from other devices are read-only here: their record lives
+     on the local sharing server, not in this project's saved schedules. */
+  const schedules = useMemo(() => [...localSchedules, ...sharedDisplays.schedules], [localSchedules, sharedDisplays.schedules])
   const [profile, setProfile] = useState(loadProfile)
   const updateProfile = useCallback((next) => {
     setProfile(next)
@@ -1477,7 +1491,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
     )
   }
   const clearAllDisplays = async () => {
-    if (!schedules.length || !window.confirm('Remove every shelf image and its saved image file from this mall?')) return
+    if (!localSchedules.length || !window.confirm('Remove every shelf image and its saved image file from this mall?')) return
     onUpdate({ ...project, updatedAt: new Date().toISOString(), displaySchedules: [] })
     setOperationError('')
     try {
@@ -1488,7 +1502,9 @@ export default function MallEditor({ project, onBack, onUpdate }) {
     refreshImages()
     setManagerView(true)
     setRightOpen(true)
-    setToast('All shelf images were removed.')
+    setToast(sharedDisplays.schedules.length
+      ? 'Your shelf images were removed. Photos shared from other devices stay until their uploader deletes them.'
+      : 'All shelf images were removed.')
   }
   const saveSchedule = async (draft, file) => {
     const existing = scheduleModal?.schedule
@@ -1511,8 +1527,8 @@ export default function MallEditor({ project, onBack, onUpdate }) {
       updatedAt: new Date().toISOString(),
     }
     const nextSchedules = existing
-      ? schedules.map((item) => item.id === existing.id ? nextSchedule : item)
-      : [...schedules, nextSchedule]
+      ? localSchedules.map((item) => item.id === existing.id ? nextSchedule : item)
+      : [...localSchedules, nextSchedule]
     onUpdate({ ...project, updatedAt: new Date().toISOString(), displaySchedules: nextSchedules })
     if (!existing) updateProfile(learnFromSchedule(profile, draft))
     setOperationError('')
@@ -1532,8 +1548,23 @@ export default function MallEditor({ project, onBack, onUpdate }) {
     }
   }
   const removeSchedule = async (schedule) => {
+    if (schedule.shared) {
+      /* A shared photo belongs to the device that uploaded it. */
+      if (!schedule.canDelete) {
+        setToast('Only the person who uploaded this photo — or the mall owner — can delete it.')
+        return
+      }
+      if (!window.confirm(`Delete “${schedule.imageName}”, uploaded by ${schedule.author || 'a visitor'}? It disappears from every device.`)) return
+      try {
+        await sharedDisplays.remove(schedule.uploadId)
+        setToast('Shared photo deleted.')
+      } catch (error) {
+        setToast(error.message || 'That shared photo could not be deleted.')
+      }
+      return
+    }
     const imageName = imageMap.get(schedule.imageId)?.name || schedule.imageName || 'this image'
-    const otherUses = schedules.filter((item) => item.id !== schedule.id && item.imageId === schedule.imageId)
+    const otherUses = localSchedules.filter((item) => item.id !== schedule.id && item.imageId === schedule.imageId)
     const prompt = otherUses.length
       ? `Remove the scheduled display for “${imageName}”?`
       : `Delete “${imageName}” and its scheduled display?`
@@ -1541,7 +1572,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
     const removeEverywhere = otherUses.length > 0 && window.confirm(
       `This image is used by ${otherUses.length} other scheduled display${otherUses.length === 1 ? '' : 's'}. Delete the saved image and remove all of its other displays too? Choose Cancel to keep those displays and remove only this one.`,
     )
-    const nextSchedules = removeDisplaySchedule(schedules, schedule.id, removeEverywhere)
+    const nextSchedules = removeDisplaySchedule(localSchedules, schedule.id, removeEverywhere)
     onUpdate({ ...project, updatedAt: new Date().toISOString(), displaySchedules: nextSchedules })
     setOperationError('')
     if (!nextSchedules.some((item) => item.imageId === schedule.imageId)) {
@@ -1558,6 +1589,12 @@ export default function MallEditor({ project, onBack, onUpdate }) {
     setScheduleModal({ selected: target })
   }
   const openEditSchedule = (schedule) => {
+    if (schedule.shared) {
+      setToast(schedule.canDelete
+        ? 'Shared photos are changed by uploading a new one on the upload page.'
+        : 'Only the person who uploaded this photo can change it.')
+      return
+    }
     setOperationError('')
     setScheduleModal({ schedule, selected: getScheduleLocation(project, schedule.shelfId) && {
       id: schedule.shelfId,
@@ -1602,7 +1639,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
       createdAt: now,
       updatedAt: now,
     }
-    onUpdate({ ...project, updatedAt: now, displaySchedules: [...schedules, nextSchedule] })
+    onUpdate({ ...project, updatedAt: now, displaySchedules: [...localSchedules, nextSchedule] })
     updateProfile(learnFromSchedule(profile, { shopId: target.shop.id, aisleNumber: target.aisle.number, slot: nextSchedule.slot, startDate: nextSchedule.startDate }))
     refreshImages()
     dismissWelcome()
@@ -1892,7 +1929,9 @@ export default function MallEditor({ project, onBack, onUpdate }) {
           {operationError && <p className="schedule-error" role="alert">{operationError}</p>}
           {imagesLoading ? <div className="display-loading">Loading saved image previews…</div> : <ScheduledDisplayList schedules={sortedSchedules} imagesById={imageMap} project={project} selectedDate={activeDate} activeSlots={activeSlots} onEdit={openEditSchedule} onDelete={removeSchedule} onGo={goToSchedule} onPreview={openPhoto} />}
           <div className="display-manager-footer">
-            <button className="clear-displays" onClick={clearAllDisplays} disabled={!schedules.length}><Trash2 size={13} /> Remove all shelf images</button>
+            <button className="clear-displays" onClick={clearAllDisplays} disabled={!localSchedules.length}><Trash2 size={13} /> Remove all shelf images</button>
+            <a className="shared-upload-link" href="/upload" target="_blank" rel="noreferrer"><Share2 size={13} /> Upload from another device</a>
+            <span className="shared-upload-status">{sharedDisplays.available ? 'Photos uploaded from other devices on this network appear here automatically.' : 'Start the local sharing server to let other devices upload photos to these shelves.'}</span>
           </div>
         </div> : selected ? <div className="inspector-content">
           <div className="selection-card"><div className="selection-symbol"><Box size={19} /></div><div><span>SHELF {String(selected.shelfNumber).padStart(2, '0')}</span><b>{selected.shopName} · Aisle {String(selected.aisleNumber).padStart(2, '0')}</b></div></div>

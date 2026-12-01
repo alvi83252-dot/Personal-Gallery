@@ -11,6 +11,16 @@ A local-first 3D shopping mall editor built with React, Vite, Three.js, React Th
 
 The first visit is an extended scroll-through of real 360° seasonal panoramas. Reaching the end of the scroll opens the mall automatically (choose **Enter the mall** to skip ahead), where a one-step prompt offers to place your first photo on a shelf or jump into the editor. **Skip intro next time** opens the last saved project directly on later visits.
 
+## Upload photos from other devices
+
+The mall can share its shelf list and its shelf photos with other devices on the same network, with no cloud service. Photos are stored on the computer that runs the server, in `local-share/` (ignored by git).
+
+1. On the computer that hosts the mall, run `npm run dev -- --host` and open the network address it prints on your phone. To use a production build instead, run `npm run build` and then `npm run share`.
+2. On the other device, open `/upload` (for example `http://192.168.1.20:5173/upload`) and choose a photo, a shelf, a panel and the dates it should be visible.
+3. The mall picks the photo up within about fifteen seconds and shows it on that shelf on every device.
+
+Only the device that uploaded a photo can delete it. The mall owner can delete any photo: the server prints an owner delete code at startup (or set `SHARE_ADMIN_CODE`), and it is entered under **Owner access** on the upload page.
+
 ## Deploy to Vercel
 
 This is a static Vite app; `vercel.json` already sets the build (`npm run build`), the `dist` output, an SPA fallback, and long-lived caching for the 3D assets.
@@ -61,7 +71,7 @@ Projects, schedules, and uploaded photos live in the visitor's browser (localSto
 
 ## Storage and limitations
 
-Projects and schedule metadata are stored in this browser; image blobs are stored in IndexedDB. Clearing browser site data removes them. The application does not currently have authentication, invitations, shared project storage, or real-time multi-user collaboration. The member display is a local-mode placeholder.
+Projects and schedule metadata are stored in this browser; image blobs are stored in IndexedDB. Clearing browser site data removes them. Photos uploaded through the local sharing server (`npm run share`, or `npm run dev -- --host`) are the exception: they live in `local-share/` on the host computer and are visible to every device on that network. The application does not currently have accounts, invitations, shared project storage, or real-time multi-user collaboration. The member display is a local-mode placeholder.
 
 The seasonal introduction uses photo-based 360° panoramas rather than modeled scenery; the walkable mall editor remains 3D. The mall architecture, storefronts, supermarket shelving, and the glass lift are generated in code from real-world retail proportions rather than imported building models, so they read as a clean supermarket interior but are still stylised rather than photoreal. Realism comes from PBR materials — polished marble with clearcoat, physically based storefront glazing, brushed-metal framing, and brass inlays — an interior HDR environment, ACES tone mapping, soft PCSS shadows across the full mall, and warm per-shop ceiling lighting. There is no photogrammetry or scanned building mesh in the project. Outside, there is no photographed ground: the village is raised as 3D buildings from the commune's surveyed footprints. `src/data/finisBuildings.js` holds the real outlines from Microsoft's Global ML Building Footprints (ODbL) in metres around Finiș, and `src/three/finisVillage.jsx` extrudes walls and hipped roofs from them, so the houses stand where they really stand and the streets match the village. `npm run buildings:refresh` downloads the dataset again and regenerates that file. Each floor can be reached with the glass lift beside the entrance, which is glazed on all four sides so the village and the sunset stay visible on the way up.
 
