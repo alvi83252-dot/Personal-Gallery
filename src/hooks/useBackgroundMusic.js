@@ -1,12 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadMusicSettings, normalizeMusicSettings, saveMusicSettings } from '../services/musicSettings.js'
 import { clearBackgroundTrack, loadBackgroundTrack, saveBackgroundTrack } from '../services/audioStore.js'
+import { searchMusic, searchMusicJsonp } from '../services/musicSearch.js'
+import { loadTaste, pickNextTrack, recordArtist, tasteQueries } from '../services/musicTaste.js'
 
 /*
  * One locally stored background track per browser. The audio blob lives in
  * IndexedDB, the volume/resume choice in localStorage, and playback resumes
  * after a refresh (after one tap where the browser blocks autoplay).
+ *
+ * There is exactly one audio element per tab. The editor mounts this hook, so
+ * a fresh element on every visit used to leave the old one playing and stack a
+ * second copy of the track when the mall was reopened. Leaving the mall pauses
+ * the shared element; coming back resumes the saved track.
  */
+let sharedAudio = null
+
+function getSharedAudio() {
+  if (typeof Audio === 'undefined') return null
+  if (!sharedAudio) {
+    sharedAudio = new Audio()
+    sharedAudio.preload = 'auto'
+  }
+  return sharedAudio
+}
+
 export default function useBackgroundMusic() {
   const [settings, setSettings] = useState(() => loadMusicSettings())
   const settingsRef = useRef(settings)
@@ -16,21 +34,18 @@ export default function useBackgroundMusic() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [blocked, setBlocked] = useState(false)
-  const audioRef = useRef(null)
   const urlRef = useRef('')
+  const trackIdRef = useRef('')
+  const advancingRef = useRef(false)
+  const autoNextRef = useRef(null)
 
   const getAudio = useCallback(() => {
-    if (typeof Audio === 'undefined') return null
-    if (!audioRef.current) {
-      const audio = new Audio()
-      audio.preload = 'auto'
-      audio.loop = settingsRef.current.loop
-      audio.volume = settingsRef.current.volume
-      audio.addEventListener('play', () => { setPlaying(true); setBlocked(false) })
-      audio.addEventListener('pause', () => setPlaying(false))
-      audioRef.current = audio
-    }
-    return audioRef.current
+    const audio = getSharedAudio()
+    if (!audio) return null
+    /* A 30-second preview is a queue item, not a loop. */
+    audio.loop = settingsRef.current.source === 'stream' ? false : settingsRef.current.loop
+    audio.volume = settingsRef.current.volume
+    return audio
   }, [])
 
   const play = useCallback(async () => {
@@ -48,6 +63,27 @@ export default function useBackgroundMusic() {
     }
   }, [getAudio])
 
+  /* Playback state lives on the shared element, so re-attach on every mount
+   * and silence it when the mall closes. */
+  useEffect(() => {
+    const audio = getSharedAudio()
+    if (!audio) return undefined
+    const onPlay = () => { setPlaying(true); setBlocked(false) }
+    const onPause = () => setPlaying(false)
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    setPlaying(!audio.paused && Boolean(audio.src))
+    return () => {
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+      audio.pause()
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current)
+        urlRef.current = ''
+      }
+    }
+  }, [])
+
   /* Restore the saved track and resume it if the visitor left it playing. */
   useEffect(() => {
     let active = true
@@ -59,7 +95,7 @@ export default function useBackgroundMusic() {
       if (audio) {
         audio.src = saved.streamUrl
         audio.volume = saved.volume
-        audio.loop = saved.loop
+        audio.loop = false
       }
       setTrack({
         name: saved.trackName || 'Streaming soundtrack',
@@ -103,11 +139,25 @@ export default function useBackgroundMusic() {
 
   useEffect(() => {
     const audio = getAudio()
-    if (audio) audio.loop = settings.loop
+    if (audio) audio.loop = settingsRef.current.source === 'stream' ? false : settings.loop
   }, [getAudio, settings.loop])
 
+  /* The shared element outlives this hook, so the end-of-track listener is
+   * attached once and reads the latest choices from refs. */
   useEffect(() => {
-    if (!settings.enabled) audioRef.current?.pause()
+    const audio = getSharedAudio()
+    if (!audio) return undefined
+    const onEnded = () => {
+      if (!settingsRef.current.autoplay) return
+      if (settingsRef.current.source !== 'stream') return
+      autoNextRef.current?.()
+    }
+    audio.addEventListener('ended', onEnded)
+    return () => audio.removeEventListener('ended', onEnded)
+  }, [])
+
+  useEffect(() => {
+    if (!settings.enabled) getSharedAudio()?.pause()
   }, [settings.enabled])
 
   /* Browsers block sound until a gesture; the first tap starts the music. */
@@ -163,7 +213,9 @@ export default function useBackgroundMusic() {
     }
     audio.src = preview
     audio.volume = settingsRef.current.volume
-    audio.loop = settingsRef.current.loop
+    audio.loop = false
+    trackIdRef.current = result.id || ''
+    recordArtist(result.artist)
     setTrack({ name: result.title, artist: result.artist, artwork: result.artwork, provider: result.provider, stream: true })
     updateSettings({
       enabled: true,
@@ -176,6 +228,32 @@ export default function useBackgroundMusic() {
     return play()
   }, [getAudio, play, updateSettings])
 
+  /* A finished preview is replaced by a random result for one of this device's
+   * interests: the artist just played first, then the searches and artists it
+   * remembers, shuffled. Nothing leaves the device except the search word. */
+  const playNextFromTaste = useCallback(async () => {
+    if (advancingRef.current) return false
+    advancingRef.current = true
+    try {
+      const queries = tasteQueries(loadTaste(), { currentArtist: settingsRef.current.artist })
+      for (const query of queries) {
+        let found = await searchMusic(query)
+        if (!found.length) found = await searchMusicJsonp(query)
+        const next = pickNextTrack(found, trackIdRef.current)
+        if (!next) continue
+        setError('')
+        return await playStream(next)
+      }
+      return false
+    } catch {
+      setError('The next track could not be found. Music search may be unavailable right now.')
+      return false
+    } finally {
+      advancingRef.current = false
+    }
+  }, [playStream])
+  autoNextRef.current = playNextFromTaste
+
   const togglePlay = useCallback(() => {
     const audio = getAudio()
     if (!audio || !audio.src) return
@@ -186,9 +264,10 @@ export default function useBackgroundMusic() {
   const setVolume = useCallback((value) => updateSettings({ volume: Number(value) }), [updateSettings])
   const toggleLoop = useCallback(() => updateSettings({ loop: !settingsRef.current.loop }), [updateSettings])
   const setEnabled = useCallback((enabled) => updateSettings({ enabled: Boolean(enabled) }), [updateSettings])
+  const setAutoplay = useCallback((enabled) => updateSettings({ autoplay: Boolean(enabled) }), [updateSettings])
 
   const removeTrack = useCallback(async () => {
-    const audio = getAudio()
+    const audio = getSharedAudio()
     if (audio) {
       audio.pause()
       audio.removeAttribute('src')
@@ -203,7 +282,7 @@ export default function useBackgroundMusic() {
     setBlocked(false)
     updateSettings({ enabled: false, trackName: '', source: 'file', streamUrl: '', artist: '', artwork: '' })
     await clearBackgroundTrack()
-  }, [getAudio, updateSettings])
+  }, [updateSettings])
 
   return {
     settings,
@@ -218,6 +297,8 @@ export default function useBackgroundMusic() {
     setVolume,
     toggleLoop,
     setEnabled,
+    setAutoplay,
+    playNextFromTaste,
     removeTrack,
   }
 }

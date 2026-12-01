@@ -86,6 +86,7 @@ export const MAT = {
   skylight: new MeshStandardMaterial({ color: '#eef8ff', emissive: new Color('#dcecff'), emissiveIntensity: 0.85, roughness: 0.9, side: DoubleSide }),
   inlay: standard('#b5a281', { roughness: 0.26, metalness: 0.85, envMapIntensity: 1.2 }),
   frame: standard('#3f464b', { roughness: 0.3, metalness: 0.65, envMapIntensity: 1.15 }),
+  mat: standard('#d9d3c4', { roughness: 0.9 }),
   storeGlass: new MeshPhysicalMaterial({ color: '#dcecee', transparent: true, opacity: 0.18, roughness: 0.03, metalness: 0, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35, side: DoubleSide, depthWrite: false }),
 }
 
@@ -436,8 +437,9 @@ export function getShelfPanelPosition(slot) {
 }
 
 /* One fixed panel size for every shelf, so a wide phone snapshot and a tall
- * studio poster both land as the same tidy panel. The texture is cropped from
- * the centre (the CSS equivalent of object-fit: cover) rather than squashed. */
+ * studio poster both land as the same tidy panel. Each photo is scaled until
+ * it fits inside the panel (the CSS equivalent of object-fit: contain), so a
+ * portrait, landscape or panorama is shown whole on a mat instead of cropped. */
 function MissingDisplay({ position, slot = 0, neon = 0, neonIndex = 0 }) {
   const [panelX, panelY, panelZ] = getShelfPanelPosition(slot)
   return <group position={position}>
@@ -445,9 +447,9 @@ function MissingDisplay({ position, slot = 0, neon = 0, neonIndex = 0 }) {
       <mesh material={MAT.frame}><boxGeometry args={[PANEL_FRAME_WIDTH, PANEL_FRAME_HEIGHT, 0.028]} /></mesh>
       <NeonFrame width={PANEL_FRAME_WIDTH + 0.012} height={PANEL_FRAME_HEIGHT + 0.012} thickness={0.011} color={neonColorFor(neonIndex)} level={neon} z={0.012} />
       <mesh position={[0, 0, 0.018]} material={MAT.dark}><boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} /></mesh>
-      <mesh position={[0, 0, 0.026]}><planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} /><meshStandardMaterial color="#d9d3c4" roughness={0.9} /></mesh>
-      <mesh position={[0, 0.03, 0.028]}><planeGeometry args={[PANEL_WIDTH * 0.52, 0.014]} /><meshBasicMaterial color="#a49c8b" /></mesh>
-      <mesh position={[0, -0.02, 0.028]}><planeGeometry args={[PANEL_WIDTH * 0.3, 0.01]} /><meshBasicMaterial color="#b6ae9d" /></mesh>
+      <mesh position={[0, 0, 0.038]} renderOrder={1}><planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} /><meshStandardMaterial color="#d9d3c4" roughness={0.9} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
+      <mesh position={[0, 0.03, 0.046]} renderOrder={2}><planeGeometry args={[PANEL_WIDTH * 0.52, 0.014]} /><meshBasicMaterial color="#a49c8b" polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></mesh>
+      <mesh position={[0, -0.02, 0.046]} renderOrder={2}><planeGeometry args={[PANEL_WIDTH * 0.3, 0.01]} /><meshBasicMaterial color="#b6ae9d" polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></mesh>
     </group>
   </group>
 }
@@ -467,23 +469,24 @@ export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, o
   }, [registerPhotoTarget])
   const imageAspect = (image.width || 1) / (image.height || 1)
   const [panelX, panelY, panelZ] = getShelfPanelPosition(slot)
-  useEffect(() => {
+  /* The photo plane shrinks to the picture's own shape, so a portrait or a
+     panorama is drawn whole and centred on the panel's mat. The panel itself
+     never changes size, so one image can never push another out of place. */
+  const [photoWidth, photoHeight] = useMemo(() => {
     const frameAspect = PANEL_WIDTH / PANEL_HEIGHT
+    if (!Number.isFinite(imageAspect) || imageAspect <= 0) return [PANEL_WIDTH, PANEL_HEIGHT]
+    if (imageAspect >= frameAspect) return [PANEL_WIDTH, PANEL_WIDTH / imageAspect]
+    return [PANEL_HEIGHT * imageAspect, PANEL_HEIGHT]
+  }, [imageAspect])
+  useEffect(() => {
     texture.wrapS = ClampToEdgeWrapping
     texture.wrapT = ClampToEdgeWrapping
-    if (imageAspect > frameAspect) {
-      const scale = frameAspect / imageAspect
-      texture.repeat.set(scale, 1)
-      texture.offset.set((1 - scale) / 2, 0)
-    } else {
-      const scale = imageAspect / frameAspect
-      texture.repeat.set(1, scale)
-      texture.offset.set(0, (1 - scale) / 2)
-    }
+    texture.repeat.set(1, 1)
+    texture.offset.set(0, 0)
     texture.colorSpace = SRGBColorSpace
     texture.anisotropy = 4
     texture.needsUpdate = true
-  }, [texture, imageAspect])
+  }, [texture])
   return <group position={position}>
     <group position={[panelX, panelY, panelZ]}>
       <mesh material={MAT.frame}>
@@ -493,20 +496,27 @@ export function DisplayImage({ display, image, position = [0, 0, 0], slot = 0, o
       <mesh position={[0, 0, 0.018]} material={MAT.dark}>
         <boxGeometry args={[PANEL_WIDTH + 0.016, PANEL_HEIGHT + 0.016, 0.012]} />
       </mesh>
+      {/* Mat board behind the photo, so a narrow or wide picture reads as a
+          framed print rather than a floating strip. */}
+      <mesh position={[0, 0, 0.036]} renderOrder={1} material={MAT.mat}>
+        <planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} />
+      </mesh>
       <mesh
         ref={photoRef}
-        position={[0, 0, 0.025]}
+        position={[0, 0, 0.04]}
         onClick={(event) => { event.stopPropagation(); onOpen?.() }}
         onPointerOver={(event) => { if (!onOpen) return; event.stopPropagation(); document.body.style.cursor = 'zoom-in' }}
         onPointerOut={() => { document.body.style.cursor = 'auto' }}
       >
-        <planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} />
-        <meshBasicMaterial map={texture} toneMapped={false} />
+        <planeGeometry args={[photoWidth, photoHeight]} />
+        {/* A photo sits a few millimetres off its backing and is drawn with a
+            depth bias, so it can never shimmer or flicker through the panel. */}
+        <meshBasicMaterial map={texture} toneMapped={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} />
       </mesh>
       <mesh position={[0, -PANEL_FRAME_HEIGHT / 2 - 0.008, -0.02]} material={MAT.metal}>
         <boxGeometry args={[0.16, 0.018, 0.1]} />
       </mesh>
-      <mesh userData={{ displayId: display.id }} position={[0, 0, 0.03]} visible={false}>
+      <mesh userData={{ displayId: display.id }} position={[0, 0, 0.05]} visible={false}>
         <planeGeometry args={[PANEL_WIDTH, PANEL_HEIGHT]} />
         <meshBasicMaterial transparent opacity={0} />
       </mesh>
@@ -552,9 +562,9 @@ export function ShopSign({ name, accent, subtitle, width = 5.4, neon = 0 }) {
     <mesh position={[0, 0, -0.07]} material={MAT.dark}>
       <boxGeometry args={[width + 0.24, height + 0.24, 0.14]} />
     </mesh>
-    <mesh position={[0, 0, 0.005]}>
+    <mesh position={[0, 0, 0.012]} renderOrder={1}>
       <planeGeometry args={[width, height]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
+      <meshBasicMaterial map={texture} toneMapped={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} />
     </mesh>
     <mesh position={[0, -height / 2 - 0.14, 0.04]} material={neon > 0.05 ? getNeonMaterial(accent, neon) : MAT.light}>
       <boxGeometry args={[width * 0.94, 0.05, 0.06]} />
@@ -1264,7 +1274,9 @@ function Bench({ position, rotation = 0 }) {
 }
 
 export function AtriumGarden({ mallLength }) {
-  const z = -6.4
+  /* Set well back from the doors: the entrance foyer stays clear and the tree
+   * reads as the centre of the atrium instead of blocking the front door. */
+  const z = 6
   return <group>
     <mesh position={[0, 0.13, z]} material={MAT.stone}>
       <cylinderGeometry args={[2.5, 2.6, 0.26, 40]} />
@@ -1277,8 +1289,8 @@ export function AtriumGarden({ mallLength }) {
     </mesh>
     <Tree position={[0, 0.3, z]} scale={1.05} />
     {[[1.35, 0.6], [-1.3, -0.7], [0.4, -1.5], [-0.6, 1.4]].map(([x, offsetZ], index) => <Planter key={index} position={[x, 0.26, z + offsetZ]} radius={0.55} height={0.42} />)}
-    {[[-2.2, 3.6], [2.2, 3.6], [-2.2, mallLength * 0.55], [2.2, mallLength * 0.55]].map(([x, benchZ], index) => <Bench key={`bench-${index}`} position={[x, 0, benchZ]} rotation={x < 0 ? Math.PI / 2 : -Math.PI / 2} />)}
-    {[[-4.9, 1.5], [4.9, 1.5], [-4.9, mallLength * 0.62], [4.9, mallLength * 0.62]].map(([x, treeZ], index) => <group key={`tree-${index}`}>
+    {[[-2.2, z + 9], [2.2, z + 9], [-2.2, z + mallLength * 0.42], [2.2, z + mallLength * 0.42]].map(([x, benchZ], index) => <Bench key={`bench-${index}`} position={[x, 0, benchZ]} rotation={x < 0 ? Math.PI / 2 : -Math.PI / 2} />)}
+    {[[-4.9, z + 7.4], [4.9, z + 7.4], [-4.9, z + mallLength * 0.48], [4.9, z + mallLength * 0.48]].map(([x, treeZ], index) => <group key={`tree-${index}`}>
       <Planter position={[x, 0, treeZ]} radius={0.8} height={0.55} />
       <Tree position={[x, 0.5, treeZ]} scale={0.82} />
     </group>)}

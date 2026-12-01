@@ -343,7 +343,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid #8b957e; outline-
 .schedule-image-field > .property-label, .schedule-destination .property-label { margin-top: 0; }
 .image-drop-zone { min-height: 210px; padding: 11px; border: 1px dashed #d3d1c7; background: #f2f1eb; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; cursor: pointer; border-radius: 3px; overflow: hidden; }
 .image-drop-zone:hover { border-color: #909984; background: #eeefe8; }
-.image-drop-zone img { display: block; width: auto; height: 135px; max-width: 100%; object-fit: contain; margin-bottom: 9px; }
+/* The preview box never changes size: portrait, landscape and panorama
+   photos are all scaled inside the same 135px window (object-fit: contain),
+   so a tall or very wide picture cannot stretch, overflow or push the form. */
+.image-drop-zone img { display: block; width: 100%; height: 135px; min-width: 0; object-fit: contain; margin-bottom: 9px; }
 .image-drop-icon { width: 37px; height: 37px; border-radius: 50%; display: grid; place-items: center; background: #e4e7de; color: #66735b; margin-bottom: 9px; }
 .image-drop-zone b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #56584f; font-size: 9px; font-weight: 600; }
 .image-drop-zone small { margin-top: 5px; color: #96958b; font-size: 7px; }
@@ -647,6 +650,15 @@ button:focus-visible, input:focus-visible { outline: 2px solid #8b957e; outline-
 .sky-mode-active { border-color: #59634f; background: #59634f; color: #fff; }
 .sky-location { width: 100%; min-height: 34px; margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px dashed #d3d1c6; border-radius: 4px; background: #fbfaf6; color: #5f6654; font-size: 10px; cursor: pointer; }
 .sky-location:hover { border-color: #a9ad9e; background: #f2f3ea; }
+.viewpoint-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e4e2d8; }
+.viewpoint-heading { margin-bottom: 6px; color: #7d8172; font-size: 8px; font-weight: 700; letter-spacing: .09em; }
+.viewpoint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.viewpoint-option { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 7px 8px; border: 1px solid #dedcd3; border-radius: 4px; background: #fbfaf6; color: #4f5448; text-align: left; cursor: pointer; }
+.viewpoint-option b { font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewpoint-option small { color: #8b8a80; font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewpoint-option:hover { border-color: #a9ad9e; background: #f2f2ea; }
+.viewpoint-option-active { border-color: #59634f; background: #59634f; color: #fff; box-shadow: inset 0 0 0 1px #59634f; }
+.viewpoint-option-active small { color: rgba(255,255,255,.72); }
 
 /* ---------- Live assistant ---------- */
 .assistant-panel { width: min(368px, calc(100vw - 24px)); max-height: min(600px, calc(100vh - 120px)); }
@@ -887,7 +899,7 @@ button.scheduled-display-preview:hover { outline: 2px solid #c9ccba; outline-off
 
 /* ---------- Mobile: fullscreen and a half-height customiser ---------- */
 .editor-shell:fullscreen { background: #171b18; }
-.editor-shell:fullscreen .editor-workspace { height: calc(100vh - 74px); }
+.editor-shell:fullscreen .editor-workspace { height: 100%; }
 @media (max-width: 900px) {
   /* The customiser is a bottom sheet, so the 3D view stays visible above it. */
   .properties-panel { top: auto; bottom: 0; left: 0; right: 0; width: 100%; min-width: 0; max-height: 46vh; border-left: 0; border-top: 1px solid #e6e4dc; border-radius: 14px 14px 0 0; box-shadow: 0 -18px 42px #23251f2b; }
@@ -930,4 +942,235 @@ button.scheduled-display-preview:hover { outline: 2px solid #c9ccba; outline-off
   .walk-interaction { max-width: calc(100% - 28px); }
 }
 html:fullscreen .editor-shell { background: #171b18; }
-html:fullscreen .editor-shell .editor-workspace { height: calc(100vh - 74px); }
+html:fullscreen .editor-shell .editor-workspace { height: 100%; }
+
+/* ---------------------------------------------------------------------------
+ * Smooth scrolling and simpler navigation on every device
+ *
+ * The intro used to repaint a full-screen canvas, 34 animated particles and the
+ * whole React tree on every scroll frame. The continuous parts now live in the
+ * DOM (see ScrollytellingLanding) and the canvas renders on demand, so scrolling
+ * only costs what actually changes.
+ * ------------------------------------------------------------------------- */
+.cinematic-preview { transition: filter .35s ease, background-color .35s ease; }
+.cinematic-preview canvas { display: block; }
+
+/* Panel lists scroll on their own so they never make the page or the mall stutter. */
+.inspector-content, .overview-content, .display-manager-content, .assistant-log, .music-results {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  contain: layout paint;
+}
+
+/* Chapter rail: tap a chapter instead of scrolling the whole story. */
+.cinematic-chapters { position: absolute; z-index: 3; right: 6.2%; bottom: 96px; display: flex; align-items: center; gap: 2px; }
+.cinematic-chapter { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.cinematic-chapter i { width: 6px; height: 2px; border-radius: 2px; background: #ffffff59; transition: background .25s, width .25s; }
+.cinematic-chapter:hover i { background: #ffffffb3; }
+.cinematic-chapter-active i { width: 16px; background: #e3d2ac; }
+.cinematic-nav-skip { display: none; }
+
+@media (max-width: 1050px) {
+  .cinematic-intro-copy h1 { font-size: clamp(44px, 8vw, 86px); }
+}
+
+@media (max-width: 760px) {
+  /* Five shorter chapters read better than seven screens of swiping. */
+  .cinematic-stage { height: 430vh; }
+  .cinematic-chapters { top: calc(70px + env(safe-area-inset-top)); right: 14px; bottom: auto; }
+  .cinematic-chapter { width: 30px; height: 30px; }
+  .cinematic-chapter i { width: 7px; height: 3px; }
+  .cinematic-chapter-active i { width: 18px; }
+  .cinematic-nav-links { gap: 8px; }
+  .cinematic-nav-skip { display: inline-flex; padding: 11px 13px; border: 1px solid #ffffff35; background: #f1eee522; color: #f5f2e9; font-size: 10.5px; cursor: pointer; }
+  .cinematic-nav-links > .cinematic-nav-skip + * { margin-left: 0; }
+  .cinematic-actions { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .skip-preference { bottom: calc(51px + env(safe-area-inset-bottom)); }
+  .cinematic-intro-copy { top: 47%; }
+  .cinematic-intro-copy h1 { font-size: clamp(44px, 12vw, 66px); }
+  .weather-winter i { box-shadow: none; }
+}
+
+@media (max-width: 420px) {
+  .cinematic-chapter { width: 26px; }
+  .cinematic-intro-copy p { max-width: 250px; font-size: 11.5px; line-height: 1.6; }
+}
+
+/* Mobile panel handling in the workspace. */
+.panel-scrim { display: none; }
+.viewport-action { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; }
+.toolbar-label { display: none; }
+
+@media (max-width: 900px) {
+  .toolbar-label { display: inline; font-size: 11px; white-space: nowrap; }
+  .panel-scrim { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; border: 0; background: rgba(24, 27, 21, .34); cursor: pointer; }
+}
+
+/* Touch: comfortable targets and no expensive live blurs over the 3D view. */
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  .viewport-icon, .toolbar-icon, .back-button, .mobile-panel-switch, .timeline-add, .timeline-manage { min-width: 42px; min-height: 42px; }
+  .viewport-icon svg, .toolbar-icon svg, .timeline-add svg, .timeline-manage svg { width: 19px; height: 19px; }
+  .camera-switch-button { min-height: 32px; }
+  .viewport-label, .walk-interaction, .walk-toast, .editor-wall-hint, .outside-credit, .lift-panel,
+  .touch-walk button, .mobile-photo-fab, .cinematic-nav-links button { backdrop-filter: none; }
+  .walk-interaction { background: #222820e6; }
+  .viewport-label { background: rgba(249, 248, 244, .94); }
+  .touch-walk button { background: #222820e0; }
+  .touch-walk button:active { background: #d8c6a2; color: #252820; }
+  .canvas-container { touch-action: none; }
+}
+
+@media (max-width: 900px) {
+  .sheet-handle-hit { min-height: 42px; }
+  .properties-top { padding-right: max(10px, env(safe-area-inset-right)); }
+  .inspector-content, .overview-content, .display-manager-content { padding-bottom: max(22px, env(safe-area-inset-bottom)); }
+}
+
+/* The assistant no longer sits on top of the photo button on phones. */
+@media (max-width: 760px) {
+  .assistant-launch { bottom: calc(144px + env(safe-area-inset-bottom)); }
+  .assistant-panel { bottom: calc(144px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 216px); }
+}
+@media (max-width: 480px) {
+  .assistant-launch { bottom: calc(136px + env(safe-area-inset-bottom)); }
+  .assistant-panel { bottom: calc(136px + env(safe-area-inset-bottom)); }
+}
+
+/* Tap feedback instead of hover-only affordances. */
+@media (hover: none) {
+  .button:hover { transform: none; }
+  .project-thumb:hover .thumb-preview { transform: none; }
+  .cinematic-enter:hover { transform: none; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Play mode: the mall is the whole screen.
+ *
+ * Roblox opens a game, not a dashboard. The workspace now starts with every
+ * panel, the topbar, the timeline and the status strip hidden; a small floating
+ * chip keeps the mall name, full screen and one Build button. Nothing about the
+ * editor was removed — Build brings the full studio back.
+ * ------------------------------------------------------------------------- */
+.editor-play { position: relative; background: #10140f; }
+.editor-play .editor-topbar,
+.editor-play .viewport-toolbar,
+.editor-play .timeline-bar,
+.editor-play .viewport-status { display: none; }
+.editor-play .viewport-column { background: #10140f; }
+.editor-play .canvas-container { max-height: none; }
+.editor-play .viewport-label { top: calc(62px + env(safe-area-inset-top)); }
+.editor-play .editor-wall-hint { display: none; }
+.editor-play:fullscreen .editor-workspace,
+html:fullscreen .editor-play .editor-workspace { height: 100%; }
+
+/* Full screen is the mall and nothing else: the play HUD, the labels and the
+   touch hints go away and one quiet exit button stays. Clicking a shelf still
+   opens its panel. */
+.editor-shell:fullscreen { width: 100vw; height: 100dvh; min-height: 0; overflow: hidden; }
+.editor-pure .play-hud { justify-content: flex-end; }
+.editor-pure .play-hud-left,
+.editor-pure .play-build { display: none; }
+.editor-pure .play-hud .play-icon { opacity: .22; transition: opacity .2s ease; }
+.editor-pure .play-hud .play-icon:hover,
+.editor-pure .play-hud .play-icon:focus-visible { opacity: 1; }
+.editor-pure .viewport-label,
+.editor-pure .walk-hint,
+.editor-pure .mobile-photo-fab,
+.editor-pure .outside-credit { display: none; }
+.editor-pure .walk-interaction:not(:has(b)) { display: none; }
+@media (hover: none) {
+  .editor-pure .play-hud .play-icon { opacity: .5; }
+}
+
+.play-hud { position: absolute; z-index: 8; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left)); pointer-events: none; }
+.play-hud-left, .play-hud-actions { display: flex; align-items: center; gap: 8px; pointer-events: auto; min-width: 0; }
+.play-back, .play-icon { width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.22); border-radius: 50%; background: rgba(16,22,18,.66); color: #f2efe4; cursor: pointer; backdrop-filter: blur(8px); }
+.play-back:hover, .play-icon:hover { background: rgba(38,48,36,.86); }
+.play-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 12px; border: 1px solid rgba(255,255,255,.16); border-radius: 12px; background: rgba(16,22,18,.6); backdrop-filter: blur(8px); }
+.play-title b { overflow: hidden; max-width: 46vw; color: #f4f1e6; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.play-title small { display: flex; align-items: center; gap: 5px; color: #b9c4ae; font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.play-title .live-dot { width: 5px; height: 5px; }
+.play-build { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #a3d17a, #85bc61); color: #12230f; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 24px rgba(60,110,40,.34); }
+.play-build:hover { background: linear-gradient(180deg, #b0dc88, #92c96e); }
+.play-build:active { transform: scale(.98); }
+.editor-play-button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; margin-right: 4px; border: 1px solid #4f5948; border-radius: 15px; background: #59634f; color: #fff; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+.editor-play-button:hover { background: #46513e; }
+@media (max-width: 720px) {
+  .play-back, .play-icon { width: 42px; height: 42px; }
+  .play-build { height: 42px; padding: 0 14px; }
+  .play-title { padding: 5px 10px; }
+  .play-title b { max-width: 34vw; font-size: 10.5px; }
+  .play-title small { font-size: 8px; }
+  .play-hud { gap: 6px; }
+  .play-hud-left, .play-hud-actions { gap: 6px; }
+}
+@media (max-width: 420px) {
+  .play-title small { display: none; }
+  .play-build span { display: none; }
+  .play-build { width: 42px; padding: 0; justify-content: center; }
+}
+
+/* ---------------------------------------------------------------------------
+ * The game page: one mall, one Play button and a short, static overview below
+ * it. No nav tabs (they all led to the same workspace), no scroll animation and
+ * no React state tied to scrolling, so the page stays smooth on a phone.
+ * ------------------------------------------------------------------------- */
+.game-page { min-height: 100vh; background: #0d100e; color: #f2efe4; }
+.game-brand { display: inline-flex; align-items: center; gap: 10px; color: #efece0; font-family: Manrope, sans-serif; font-size: 10px; font-weight: 600; letter-spacing: .14em; white-space: nowrap; }
+.game-brand b { color: #b9c8a3; font-weight: 800; }
+.game-brand .brand-mark { background: #e9e3d2; }
+.game-brand .brand-mark span { border-color: #2c332b; }
+.game-topbar { position: absolute; z-index: 6; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(14px + env(safe-area-inset-top)) clamp(14px, 4vw, 44px) 14px; }
+.game-topbar-play { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 17px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(15,20,16,.55); color: #f4f1e6; font-size: 11.5px; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); }
+.game-topbar-play:hover { background: rgba(255,255,255,.14); }
+
+.game-hero { position: relative; display: grid; place-items: center; min-height: 100svh; padding: 92px 20px 80px; overflow: hidden; }
+.game-hero-canvas { position: absolute; inset: 0; pointer-events: none; }
+.game-hero-canvas .mall-preview { width: 100%; height: 100%; }
+.game-hero-canvas canvas { display: block; }
+.game-hero-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(70% 56% at 50% 44%, rgba(9,13,10,.14), rgba(9,13,10,.70) 78%), linear-gradient(180deg, rgba(9,13,10,.74), rgba(9,13,10,.14) 40%, rgba(9,13,10,.88)); }
+.game-hero-body { position: relative; z-index: 2; max-width: 620px; text-align: center; }
+.game-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(16,22,17,.45); color: #e6e0cb; font-size: 9px; font-weight: 700; letter-spacing: .14em; }
+.game-hero-body h1 { margin: 18px 0 12px; font-family: Manrope, sans-serif; font-size: clamp(34px, 6.4vw, 60px); font-weight: 500; line-height: 1.06; letter-spacing: -.045em; text-shadow: 0 10px 44px rgba(0,0,0,.5); }
+.game-hero-body p { max-width: 430px; margin: 0 auto; color: #d5d2c4; font-size: clamp(12px, 1.55vw, 14px); line-height: 1.65; }
+.game-hero-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 26px; }
+.game-play { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 54px; padding: 0 32px; border: 0; border-radius: 12px; background: linear-gradient(180deg, #a6d47c, #86bd62); color: #12230f; font-family: Manrope, sans-serif; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 14px 34px rgba(80,140,60,.34); transition: transform .18s ease, box-shadow .18s ease, background .18s ease; }
+.game-play:hover { transform: translateY(-2px); box-shadow: 0 18px 40px rgba(80,140,60,.44); }
+.game-play:active { transform: translateY(0); }
+.game-walk-detail { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 54px; padding: 0 18px; border: 1px solid rgba(255,255,255,.22); border-radius: 12px; background: rgba(14,19,15,.45); color: #ece7d6; font-size: 11.5px; font-weight: 600; cursor: pointer; backdrop-filter: blur(6px); }
+.game-walk-detail:hover { background: rgba(255,255,255,.12); }
+
+.game-details { position: relative; padding: clamp(38px, 6vw, 82px) clamp(18px, 5vw, 56px) clamp(40px, 7vw, 92px); background: linear-gradient(180deg, #111513 0%, #0c0f0d 100%); }
+.game-sections { max-width: 780px; margin: 0 auto; }
+.game-section { padding: clamp(20px, 3.4vw, 34px) 0; }
+.game-section-mark { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: rgba(255,255,255,.04); color: #cbd8b7; }
+.game-section-index { display: block; margin-top: 14px; color: #7e8a74; font-size: 9px; font-weight: 700; letter-spacing: .2em; }
+.game-section h2 { margin: 6px 0 9px; font-family: Manrope, sans-serif; font-size: clamp(20px, 3.1vw, 29px); font-weight: 500; line-height: 1.2; letter-spacing: -.035em; }
+.game-section p { max-width: 470px; margin: 0; color: #a9b0a3; font-size: clamp(12px, 1.5vw, 13.5px); line-height: 1.7; }
+.game-end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; padding-top: clamp(26px, 4vw, 42px); border-top: 1px solid rgba(255,255,255,.08); }
+.game-end .game-play { min-height: 50px; padding: 0 26px; font-size: 14px; }
+.game-end .game-topbar-play { height: 50px; border-radius: 12px; font-size: 11px; }
+.game-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 18px clamp(18px, 5vw, 56px) calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255,255,255,.07); background: #0a0d0b; color: #8d958a; font-size: 10px; }
+.game-footer .game-brand { font-size: 9px; }
+
+@media (max-width: 720px) {
+  .game-brand { font-size: 9px; gap: 8px; }
+  .game-topbar { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .game-hero { padding: 84px 16px 72px; }
+  .game-hero-body p { max-width: 300px; font-size: 12px; }
+  .game-play { min-height: 50px; padding: 0 26px; font-size: 14px; }
+  .game-walk-detail { min-height: 50px; font-size: 11px; }
+  .game-details { padding-left: 18px; padding-right: 18px; }
+  .game-end .game-play, .game-end .game-topbar-play { flex: 1 1 100%; }
+}
+@media (max-width: 420px) {
+  .game-hero-body h1 { font-size: 31px; }
+  .game-chip { font-size: 8px; letter-spacing: .1em; }
+  .game-topbar-play { height: 36px; padding: 0 14px; }
+}
+@media (hover: none) {
+  .game-play:hover { transform: none; box-shadow: 0 14px 34px rgba(80,140,60,.34); }
+  .game-topbar-play:hover { background: rgba(15,20,16,.55); }
+}
+
+

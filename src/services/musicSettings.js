@@ -4,6 +4,8 @@ export const MUSIC_DEFAULTS = {
   enabled: false,
   trackName: '',
   loop: true,
+  /* When a streamed preview ends, play a random track from recent searches. */
+  autoplay: true,
   source: 'file',
   streamUrl: '',
   artist: '',
@@ -20,6 +22,7 @@ export function normalizeMusicSettings(input = {}) {
     enabled: Boolean(input?.enabled),
     trackName: typeof input?.trackName === 'string' ? input.trackName.slice(0, 120) : '',
     loop: input?.loop === undefined ? MUSIC_DEFAULTS.loop : Boolean(input.loop),
+    autoplay: input?.autoplay === undefined ? MUSIC_DEFAULTS.autoplay : Boolean(input.autoplay),
     source,
     streamUrl: source === 'stream' ? httpsUrl(input.streamUrl) : '',
     artist: typeof input?.artist === 'string' ? input.artist.slice(0, 120) : '',

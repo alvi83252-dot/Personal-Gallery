@@ -5,8 +5,8 @@ import { getSeason, getWeather, loadWeatherCache, WEATHER_FALLBACK_LOCATION, WEA
  * mall's own Finiș coordinates otherwise, the current season, and a cached
  * Open-Meteo observation refreshed every fifteen minutes. Offline simply means
  * no weather layer; nothing throws and nothing blocks the 3D view. */
-export default function useLiveEnvironment(location = null) {
-  const fallback = location || WEATHER_FALLBACK_LOCATION
+export default function useLiveEnvironment(location = null, fallbackLocation = WEATHER_FALLBACK_LOCATION) {
+  const fallback = location || fallbackLocation || WEATHER_FALLBACK_LOCATION
   const latitude = Number(fallback.latitude)
   const longitude = Number(fallback.longitude)
   const [weather, setWeather] = useState(() => loadWeatherCache(fallback))

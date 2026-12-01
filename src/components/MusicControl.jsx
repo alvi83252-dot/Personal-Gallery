@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Music4, Pause, Play, Repeat, Search, Trash2, Upload, Volume2, X } from 'lucide-react'
 import useBackgroundMusic from '../hooks/useBackgroundMusic.js'
 import { searchMusic, searchMusicJsonp } from '../services/musicSearch.js'
+import { recordSearchTerm } from '../services/musicTaste.js'
 
 /* A small, self-contained soundtrack panel. Search any song or artist in two
  * worldwide catalogues and stream the 30-second preview, or keep an uploaded
@@ -50,6 +51,8 @@ export default function MusicControl() {
         if (!found.length && !controller.signal.aborted) found = await searchMusicJsonp(term)
         if (controller.signal.aborted) return
         setResults(found)
+        /* A search that found something becomes an interest for auto-next. */
+        if (found.length) recordSearchTerm(term)
         if (!found.length) setSearchError('No tracks found. Try another spelling, or upload a file.')
       } catch {
         if (!controller.signal.aborted) setSearchError('Music search is unavailable right now. You can still upload a file.')
@@ -140,9 +143,11 @@ export default function MusicControl() {
           <span>{percent}%</span>
         </label>
         <div className="music-toggles">
-          <label><input type="checkbox" checked={music.settings.loop} onChange={music.toggleLoop} /> <Repeat size={11} /> Loop</label>
+          {!music.track?.stream && <label><input type="checkbox" checked={music.settings.loop} onChange={music.toggleLoop} /> <Repeat size={11} /> Loop</label>}
+          <label><input type="checkbox" checked={music.settings.autoplay} onChange={(event) => music.setAutoplay(event.target.checked)} /> Auto-next</label>
           <label><input type="checkbox" checked={music.settings.enabled} onChange={(event) => music.setEnabled(event.target.checked)} /> Resume after refresh</label>
         </div>
+        {music.track?.stream && music.settings.autoplay && <p className="music-note">When the preview ends, a random track from your recent searches plays next.</p>}
       </> : <button type="button" className="music-choose" onClick={pickFile}><Upload size={14} /> Or upload your own file</button>}
       {music.loading && <p className="music-note">Looking for saved music…</p>}
       {music.blocked && <p className="music-note">Tap anywhere once to start the music — browsers block sound until you interact.</p>}

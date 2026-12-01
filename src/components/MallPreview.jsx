@@ -158,15 +158,15 @@ function PreviewArchitecture({ season, progress }) {
 
 const panoramaFiles = {
   spring: '/environments/flower_hillside_2k.hdr',
-  summer: '/environments/mall_parking_lot_2k.hdr',
+  summer: '/environments/flower_hillside_2k.hdr',
   autumn: '/environments/autumn_park_2k.hdr',
   winter: '/environments/snowy_park_01_2k.hdr',
-  approach: '/environments/mall_parking_lot_2k.hdr',
+  approach: '/environments/autumn_park_2k.hdr',
   interior: '/environments/royal_esplanade_2k.hdr',
 }
 
 function PhotoPanorama({ season, time, progress, reducedMotion }) {
-  const { camera, scene } = useThree()
+  const { camera, scene, invalidate } = useThree()
   const inside = progress >= 0.955
   const panorama = inside ? 'interior' : progress >= 0.9 ? 'approach' : season
   const texture = useLoader(RGBELoader, panoramaFiles[panorama] || panoramaFiles.spring)
@@ -185,6 +185,10 @@ function PhotoPanorama({ season, time, progress, reducedMotion }) {
     }
   }, [intensity, scene, texture])
 
+  /* The intro only needs a new frame when the scroll moves the camera. In demand
+   * mode this stops the full-screen canvas from rendering while nothing changes. */
+  useEffect(() => { invalidate() }, [invalidate, panorama, progress, reducedMotion, texture])
+
   useFrame(() => {
     if (reducedMotion) return
     const amount = MathUtils.clamp(progress, 0, 1)
@@ -195,20 +199,29 @@ function PhotoPanorama({ season, time, progress, reducedMotion }) {
       -0.2 + amount * Math.PI * 2 + approachOffset,
       0,
     )
-    camera.fov = MathUtils.lerp(72, 59, MathUtils.smoothstep(amount, 0.76, 1))
-    camera.updateProjectionMatrix()
+    const fov = MathUtils.lerp(72, 59, MathUtils.smoothstep(amount, 0.76, 1))
+    /* Rebuilding the projection matrix every frame is wasted work on a phone. */
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
   })
 
   return null
 }
 
-export default function MallPreview({ className = '', cinematic = false, reducedMotion = false, season = 'spring', time = 'day', progress = 0 }) {
+export default function MallPreview({ className = '', cinematic = false, reducedMotion = false, paused = false, season = 'spring', time = 'day', progress = 0 }) {
   const palette = seasonPalette[season] || seasonPalette.spring
 
   if (cinematic) {
     return (
       <div className={`mall-preview ${className}`}>
-        <Canvas camera={{ position: [0, 0, 0], fov: 72 }} dpr={[1, 1.5]}>
+        <Canvas
+          camera={{ position: [0, 0, 0], fov: 72 }}
+          dpr={[0.9, 1.35]}
+          frameloop="demand"
+          gl={{ antialias: false, powerPreference: 'high-performance' }}
+        >
           <color attach="background" args={['#26332c']} />
           <Suspense fallback={null}>
             <PhotoPanorama season={season} time={time} progress={progress} reducedMotion={reducedMotion} />
@@ -220,13 +233,17 @@ export default function MallPreview({ className = '', cinematic = false, reduced
 
   return (
     <div className={`mall-preview ${className}`}>
-      <Canvas camera={{ position: [15, 10, 26], fov: 34 }} dpr={[1, 1.5]} shadows>
+      {/* `frameloop` stops the turntable the moment the page scrolls away,
+          without tearing down the WebGL context. */}
+      <Canvas camera={{ position: [15, 10, 26], fov: 34 }} dpr={[0.8, 1.2]} shadows frameloop={paused ? 'never' : 'always'} gl={{ powerPreference: 'high-performance' }}>
         <color attach="background" args={[palette.sky]} />
         <fog attach="fog" args={[palette.sky, 36, 100]} />
         <ambientLight intensity={1.15} color={palette.light} />
         <directionalLight position={[5, 16, 11]} intensity={2.2} castShadow color={palette.light} />
         <PreviewArchitecture season={season} progress={progress} />
-        <OrbitControls enablePan={false} minDistance={10} maxDistance={21} minPolarAngle={0.55} maxPolarAngle={1.22} autoRotate autoRotateSpeed={0.35} />
+        {/* A showcase turntable, not an interactive view: the game page only needs the
+            mall to turn slowly behind the title. */}
+        <OrbitControls enablePan={false} enableRotate={false} enableZoom={false} minDistance={10} maxDistance={21} minPolarAngle={0.55} maxPolarAngle={1.22} autoRotate={!reducedMotion} autoRotateSpeed={0.28} />
       </Canvas>
     </div>
   )

@@ -377,7 +377,7 @@ function signTexture(key, width, height, paint) {
   return texture
 }
 
-const facadeSign = (name) => signTexture(`sign:${name}`, 1024, 256, (context, width, height) => {
+const facadeSign = (name, viewpoint = VIEWPOINT) => signTexture(`sign:${name}:${viewpoint.id}`, 1024, 256, (context, width, height) => {
   const gradient = context.createLinearGradient(0, 0, 0, height)
   gradient.addColorStop(0, '#232a2f')
   gradient.addColorStop(1, '#161c21')
@@ -392,7 +392,7 @@ const facadeSign = (name) => signTexture(`sign:${name}`, 1024, 256, (context, wi
   context.fillText(name || 'Mall', width / 2, height * 0.44)
   context.fillStyle = '#bfa878'
   context.font = '500 38px "Manrope", system-ui, sans-serif'
-  context.fillText(`${VIEWPOINT.name.toUpperCase()} · ${VIEWPOINT.county.toUpperCase()}`, width / 2, height * 0.75)
+  context.fillText(`${viewpoint.name.toUpperCase()} · ${viewpoint.county.toUpperCase()}`, width / 2, height * 0.75)
 })
 
 const adBoard = (variant) => signTexture(`ad:${variant}`, 512, 320, (context, width, height) => {
@@ -606,9 +606,9 @@ function AdPanel({ position, rotation = 0, texture, night }) {
   </group>
 }
 
-function PylonSign({ mallName, night }) {
+function PylonSign({ mallName, night, viewpoint = VIEWPOINT }) {
   const board = adBoard(1)
-  const sign = facadeSign(mallName)
+  const sign = facadeSign(mallName, viewpoint)
   return <group position={[20.4, 0, -38.4]}>
     <mesh position={[0, 0.2, 0]} material={MAT.concrete} castShadow receiveShadow>
       <boxGeometry args={[1.9, 0.4, 1.9]} />
@@ -705,12 +705,12 @@ function EntranceDoors({ night }) {
  * Mall envelope: stone piers, a full-height glass curtain wall, the entrance
  * portal with its canopy and illuminated signage, and a proper roof.
  * ------------------------------------------------------------------------- */
-function MallEnvelope({ mallLength, floors, name, night, snow = false }) {
+function MallEnvelope({ mallLength, floors, name, night, snow = false, viewpoint = VIEWPOINT }) {
   const centerZ = mallLength / 2 - 10
   const height = Math.max(1, floors.length) * 5.2
   const backZ = mallLength - 10
   const front = MALL_FRONT_Z
-  const sign = facadeSign(name)
+  const sign = facadeSign(name, viewpoint)
   const ads = [adBoard(0), adBoard(1)]
 
   const mullions = useMemo(() => {
@@ -1255,7 +1255,7 @@ function LeafFall({ season, count = 220 }) {
 
 /* A beech hanger: trunks, layered crowns and a carpet of fallen leaves. The
  * whole grove is instanced, so the extra realism costs three draw calls. */
-function BeechGrove({ season, snow = false, quality = 'high' }) {
+function BeechGrove({ season, snow = false, quality = 'high', density = 1 }) {
   const crownColor = season === 'autumn'
     ? ['#a85a2c', '#c47b35', '#8b4b29', '#d0a04a']
     : season === 'winter'
@@ -1269,7 +1269,8 @@ function BeechGrove({ season, snow = false, quality = 'high' }) {
     const crownItems = []
     const litterItems = []
     const snowItems = []
-    for (let clump = 0; clump < (quality === 'low' ? 3 : 6); clump += 1) {
+    const clumps = Math.max(2, Math.round((quality === 'low' ? 3 : 6) * density))
+    for (let clump = 0; clump < clumps; clump += 1) {
       const baseX = -180 + clump * 65 + (random() - 0.5) * 24
       const baseZ = -126 - (clump % 3) * 24 - random() * 18
       for (let tree = 0; tree < 4; tree += 1) {
@@ -1305,7 +1306,7 @@ function BeechGrove({ season, snow = false, quality = 'high' }) {
       }
     }
     return { trunks: trunkItems, crowns: crownItems, litter: litterItems, snowCaps: snowItems }
-  }, [crownColor.join(':'), quality, snow, season])
+  }, [crownColor.join(':'), density, quality, snow, season])
   const leafMaterial = useMemo(() => new MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, side: DoubleSide }), [])
   return <group>
     <Instances items={trunks} geometry={UNIT_TRUNK} material={MAT.tint} castShadow />
@@ -1323,7 +1324,8 @@ function GrassTufts({ season, count = 420 }) {
     return Array.from({ length: count }, () => ({
       x: -150 + random() * 300,
       y: -0.2,
-      z: -32 - random() * 150,
+      /* Beyond the road: grass should not sprout through the forecourt paving. */
+      z: -56 - random() * 140,
       sx: 0.7 + random() * 0.8,
       sy: 0.7 + random() * 0.9,
       sz: 0.7 + random() * 0.8,
@@ -1335,50 +1337,165 @@ function GrassTufts({ season, count = 420 }) {
   return <Instances items={items} geometry={geometry} material={MAT.tint} />
 }
 
-/* The two landmarks that make the view unmistakably the Chilterns: the Coombe
- * Hill monument and the chalk cone of Ivinghoe Beacon. */
-function ChilternLandmarks({ snow = false }) {
-  return <group>
-    <mesh position={[-152, -2, -222]} scale={[74, 15, 74]} material={MAT.grass} receiveShadow>
+/* Each viewpoint carries its own landmark: the Coombe Hill monument, the
+ * Ivinghoe beacon, the Magna Carta memorial at Runnymede or a Dunstable trig
+ * pillar. All of them stand on their own hill so the skyline stays specific. */
+function LandmarkHill({ x, z, radius, height, children }) {
+  return <group position={[x, 0, z]}>
+    <mesh position={[0, -2, 0]} scale={[radius, height, radius]} material={MAT.grass} receiveShadow>
       <sphereGeometry args={[1, 28, 14]} />
     </mesh>
-    <group position={[-152, 12.4, -222]}>
-      <mesh position={[0, 0.5, 0]} material={MAT.stone}>
-        <boxGeometry args={[7.4, 1.1, 7.4]} />
-      </mesh>
-      <mesh position={[0, 2.1, 0]} material={MAT.stone}>
-        <boxGeometry args={[5.2, 2.4, 5.2]} />
-      </mesh>
-      <mesh position={[0, 10.5, 0]} material={MAT.stone}>
-        <cylinderGeometry args={[1.05, 1.45, 14, 12]} />
-      </mesh>
-      <mesh position={[0, 17.8, 0]} material={MAT.stone}>
-        <cylinderGeometry args={[1.5, 1.1, 0.8, 12]} />
-      </mesh>
-      <mesh position={[0, 18.8, 0]} material={MAT.stone}>
-        <sphereGeometry args={[0.65, 12, 8]} />
-      </mesh>
-      {snow && <mesh position={[0, 19.4, 0]} material={MAT.tint}>
-        <sphereGeometry args={[0.7, 12, 8]} />
-      </mesh>}
-    </group>
-    <mesh position={[192, -3, -264]} scale={[68, 32, 68]} material={MAT.grass} receiveShadow>
-      <sphereGeometry args={[1, 30, 16]} />
+    <group position={[0, height - 2.2, 0]}>{children}</group>
+  </group>
+}
+
+/* Coombe Hill: the Edward VII monument, a stone pier under a ball finial. */
+function Monument({ snow = false }) {
+  return <group>
+    <mesh position={[0, 0.55, 0]} material={MAT.stone} castShadow>
+      <boxGeometry args={[7.4, 1.1, 7.4]} />
     </mesh>
-    <mesh position={[192, 24, -264]} material={MAT.stone}>
-      <cylinderGeometry args={[6, 12, 8, 22]} />
+    <mesh position={[0, 2.15, 0]} material={MAT.stone} castShadow>
+      <boxGeometry args={[5.2, 2.4, 5.2]} />
     </mesh>
-    <group position={[192, 31, -264]}>
-      <mesh position={[0, 0.8, 0]} material={MAT.stone}>
-        <cylinderGeometry args={[0.85, 0.95, 1.6, 10]} />
-      </mesh>
-      <mesh position={[0, 2.2, 0]} material={MAT.frame}>
-        <cylinderGeometry args={[0.7, 0.7, 2.2, 10]} />
-      </mesh>
-      {snow && <mesh position={[0, 3.4, 0]} material={MAT.tint}>
-        <sphereGeometry args={[0.9, 10, 6]} />
-      </mesh>}
-    </group>
+    <mesh position={[0, 10.55, 0]} material={MAT.stone} castShadow>
+      <cylinderGeometry args={[1.05, 1.45, 14, 12]} />
+    </mesh>
+    <mesh position={[0, 17.85, 0]} material={MAT.stone}>
+      <cylinderGeometry args={[1.5, 1.1, 0.8, 12]} />
+    </mesh>
+    <mesh position={[0, 18.85, 0]} material={MAT.stone}>
+      <sphereGeometry args={[0.65, 12, 8]} />
+    </mesh>
+    {snow && <mesh position={[0, 19.42, 0]} material={MAT.tint}>
+      <sphereGeometry args={[0.7, 12, 8]} />
+    </mesh>}
+  </group>
+}
+
+/* Ivinghoe Beacon: the chalk cone, a trig pillar and a low stone cairn. */
+function Beacon({ snow = false }) {
+  return <group>
+    <mesh position={[0, -6.4, 0]} material={MAT.stone} receiveShadow>
+      <cylinderGeometry args={[6.6, 13, 10.4, 24]} />
+    </mesh>
+    <mesh position={[0, -1.4, 0]} material={MAT.stone} receiveShadow>
+      <cylinderGeometry args={[4.4, 6.4, 1.8, 20]} />
+    </mesh>
+    <mesh position={[2.6, 0.85, 0]} material={MAT.frame} castShadow>
+      <boxGeometry args={[1.15, 1.5, 1.15]} />
+    </mesh>
+    <mesh position={[2.6, 1.7, 0]} material={MAT.roadPaint}>
+      <boxGeometry args={[1.35, 0.2, 1.35]} />
+    </mesh>
+    <mesh position={[-1.4, 1.5, 0.6]} material={MAT.stone} castShadow>
+      <cylinderGeometry args={[1.7, 2.5, 3, 10]} />
+    </mesh>
+    {snow && <mesh position={[-1.4, 3.05, 0.6]} material={MAT.tint}>
+      <sphereGeometry args={[1.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2]} />
+    </mesh>}
+  </group>
+}
+
+/* Cooper's Hill: the Magna Carta memorial, a small classical rotunda. */
+function Memorial({ snow = false }) {
+  const columns = Array.from({ length: 10 }, (_, index) => {
+    const angle = (index / 10) * Math.PI * 2
+    return { x: Math.cos(angle) * 5.1, z: Math.sin(angle) * 5.1 }
+  })
+  return <group>
+    <mesh position={[0, 0.35, 0]} material={MAT.stone} receiveShadow>
+      <cylinderGeometry args={[7, 7.8, 1, 28]} />
+    </mesh>
+    <mesh position={[0, 1.35, 0]} material={MAT.stone}>
+      <cylinderGeometry args={[6.2, 6.6, 1, 28]} />
+    </mesh>
+    {columns.map((column, index) => <mesh key={index} position={[column.x, 3.3, column.z]} material={MAT.stone} castShadow>
+      <cylinderGeometry args={[0.42, 0.48, 3.4, 10]} />
+    </mesh>)}
+    <mesh position={[0, 5.35, 0]} material={MAT.stone} castShadow>
+      <cylinderGeometry args={[6.2, 6.4, 0.7, 28]} />
+    </mesh>
+    <mesh position={[0, 6.3, 0]} material={MAT.stone}>
+      <sphereGeometry args={[4.6, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+    </mesh>
+    <mesh position={[0, 2.9, 0]} material={MAT.stone} castShadow>
+      <cylinderGeometry args={[1.5, 1.7, 2.6, 12]} />
+    </mesh>
+    {snow && <mesh position={[0, 6.36, 0]} material={MAT.tint}>
+      <sphereGeometry args={[4.65, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+    </mesh>}
+  </group>
+}
+
+/* Dunstable Downs: an Ordnance Survey trig pillar on the open chalk. */
+function TrigPillar({ snow = false }) {
+  return <group>
+    <mesh position={[0, 0.3, 0]} material={MAT.concrete} receiveShadow>
+      <boxGeometry args={[3.6, 0.6, 3.6]} />
+    </mesh>
+    <mesh position={[0, 1.9, 0]} material={MAT.frame} castShadow>
+      <boxGeometry args={[1.4, 2.6, 1.4]} />
+    </mesh>
+    <mesh position={[0, 3.32, 0]} material={MAT.roadPaint}>
+      <boxGeometry args={[1.55, 0.24, 1.55]} />
+    </mesh>
+    <mesh position={[0.71, 1.8, 0]} rotation={[0, Math.PI / 2, 0]} material={MAT.dark}>
+      <planeGeometry args={[0.5, 0.34]} />
+    </mesh>
+    {snow && <mesh position={[0, 3.47, 0]} material={MAT.tint}>
+      <boxGeometry args={[1.6, 0.08, 1.6]} />
+    </mesh>}
+  </group>
+}
+
+const LANDMARK_PARTS = { monument: Monument, beacon: Beacon, memorial: Memorial, trig: TrigPillar }
+
+/* A wooded hilltop like Cooper's Hill: crowns scattered down the slopes so the
+ * memorial sits in trees rather than on bare grass. */
+function WoodedCrowns({ x, z, radius, height, season = null, snow = false }) {
+  const items = useMemo(() => {
+    const random = seeded(307)
+    const palette = season === 'winter'
+      ? ['#6d6659', '#7b7467', '#5d574d']
+      : season === 'autumn'
+        ? ['#a85a2c', '#c47b35', '#8b4b29', '#d0a04a']
+        : season === 'spring'
+          ? ['#5f8f4f', '#7aa55b', '#4f7f47', '#b8c98c']
+          : ['#38613a', '#4c7844', '#2c5232', '#60874d']
+    return Array.from({ length: 54 }, () => {
+      const angle = random() * Math.PI * 2
+      const distance = radius * (0.16 + random() * 0.84)
+      /* Sit the crowns on the sphere surface, not floating above or sunk in. */
+      const ratio = Math.min(1, distance / radius)
+      const surfaceY = -2 + height * Math.sqrt(Math.max(0, 1 - ratio * ratio))
+      return {
+        x: Math.cos(angle) * distance,
+        y: surfaceY + 1.4 + random() * 1.6,
+        z: Math.sin(angle) * distance,
+        sx: 3.4 + random() * 2.8,
+        sy: 2.6 + random() * 2.2,
+        sz: 3.4 + random() * 2.8,
+        color: palette[Math.floor(random() * palette.length)],
+      }
+    })
+  }, [height, radius, season])
+  return <group position={[x, 0, z]}>
+    <Instances items={items} geometry={UNIT_CROWN} material={MAT.tint} castShadow />
+    {snow && <Instances items={items.map((item) => ({ ...item, y: item.y + item.sy * 0.55, sx: item.sx * 0.7, sy: 0.5, sz: item.sz * 0.7, color: '#f6fafc' }))} geometry={UNIT_SPHERE} material={MAT.tint} />}
+  </group>
+}
+
+function ViewpointLandmarks({ snow = false, season = null, viewpoint = VIEWPOINT }) {
+  const woodedHill = viewpoint.wooded ? viewpoint.landmarks[0] : null
+  return <group>
+    {viewpoint.landmarks.map((landmark, index) => {
+      const Part = LANDMARK_PARTS[landmark.kind] || Monument
+      return <LandmarkHill key={`${landmark.kind}-${index}`} x={landmark.x} z={landmark.z} radius={landmark.radius} height={landmark.height}>
+        <Part snow={snow} />
+      </LandmarkHill>
+    })}
+    {woodedHill && <WoodedCrowns x={woodedHill.x} z={woodedHill.z} radius={woodedHill.radius} height={woodedHill.height} season={season} snow={snow} />}
   </group>
 }
 
@@ -1514,7 +1631,7 @@ void main() {
 }
 `
 
-export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false, weather = null, season = null }) {
+export default function MallExterior({ sky, quality = 'high', mallLength = 40, floors = [], project, showEnvelope = false, weather = null, season = null, viewpoint = VIEWPOINT }) {
   const uniforms = useMemo(() => ({
     topColor: { value: new Color(sky.skyTop) },
     horizonColor: { value: new Color(sky.skyHorizon) },
@@ -1583,10 +1700,10 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     {hillRing({ inner: 210, outer: 760, seed: 5, base: -1, height: 46, color: hillsMaterial })}
     {hillRing({ inner: 620, outer: 1180, seed: 17, base: 4, height: 105, color: RIDGE_MATERIAL, segments: 68, rings: 6 })}
 
-    {/* the chalk escarpment and the two landmark hills beyond the site */}
-    {hillRing({ inner: 520, outer: 1150, seed: 23, base: 2, height: 58, color: chalkMaterial, segments: 76, rings: 7 })}
-    <ChilternLandmarks snow={snowy} />
-    <BeechGrove season={season} snow={snowy} quality={quality} />
+    {/* the chalk escarpment (or wooded ridge) and the viewpoint's landmarks */}
+    {viewpoint.chalk && hillRing({ inner: 520, outer: 1150, seed: 23, base: 2, height: 58, color: chalkMaterial, segments: 76, rings: 7 })}
+    <ViewpointLandmarks snow={snowy} season={season} viewpoint={viewpoint} />
+    <BeechGrove season={season} snow={snowy} quality={quality} density={viewpoint.treeDensity} />
     <GrassTufts season={season} count={quality === 'low' ? 140 : quality === 'medium' ? 280 : 460} />
     {season !== 'winter' && <LeafFall season={season} count={quality === 'low' ? 80 : quality === 'medium' ? 160 : 260} />}
     {snowy && quality !== 'low' && <SnowCaps />}
@@ -1596,9 +1713,9 @@ export default function MallExterior({ sky, quality = 'high', mallLength = 40, f
     <Forecourt quality={quality} night={night} season={season} />
     {snowfall && quality !== 'low' && <Precipitation kind="snow" count={quality === 'high' ? 1200 : 600} />}
     {precipitationKind === 'rain' && quality !== 'low' && <Precipitation kind="rain" count={quality === 'high' ? 900 : 450} />}
-    {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={night} snow={snowy} />}
+    {showEnvelope && <MallEnvelope mallLength={mallLength} floors={floors} name={project?.name} night={night} snow={snowy} viewpoint={viewpoint} />}
 
-    <PylonSign mallName={project?.name} night={night} />
+    <PylonSign mallName={project?.name} night={night} viewpoint={viewpoint} />
 
     <Car position={[-21, 0, ROAD_Z - 2.4]} rotation={Math.PI / 2} color="#8c9298" night={night} />
     <Car position={[26, 0, ROAD_Z + 2.4]} rotation={-Math.PI / 2} color="#5f6a63" night={night} />

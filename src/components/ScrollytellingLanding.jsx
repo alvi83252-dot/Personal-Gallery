@@ -1,151 +1,142 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowRight, ImagePlus, Play, Smartphone, Sparkles, Sun } from 'lucide-react'
 import MallPreview from './MallPreview.jsx'
-import { preloadMallAssets } from '../three/mallScenery.jsx'
 
-const chapters = [
-  { eyebrow: 'VIRTUAL MALL STUDIO', title: 'A world to step into.', copy: 'Follow the light through a living retail world, changing with every season.' },
-  { eyebrow: 'SPRING · SUNRISE', title: 'A brighter beginning.', copy: 'Blossoms open around the entrance as soft morning light touches the glass.' },
-  { eyebrow: 'SUMMER · DAYLIGHT', title: 'Long, sunlit days.', copy: 'Blue skies, vivid storefronts, and an open plaza invite you closer.' },
-  { eyebrow: 'AUTUMN · GOLDEN HOUR', title: 'Warmth in every detail.', copy: 'Golden leaves drift across the approach as the mall glows from within.' },
-  { eyebrow: 'WINTER · BLUE HOUR', title: 'A welcome in the cold.', copy: 'Snow settles outside. Behind the glass, colorful shops stay bright and warm.' },
-  { eyebrow: 'AT THE FRONT DOOR', title: 'Step through the light.', copy: 'Keep scrolling and the doors open into your mall. Add a photo to a shelf, or make the space your own.' },
+/* ---------------------------------------------------------------------------
+ * The game page.
+ *
+ * One screen, one mall, one Play button. There is no nav, no chapter list and
+ * no settings here: everything that used to compete with the mall lives inside
+ * the workspace now. Below the hero the page is a plain scrollable dashboard —
+ * four static notes and a Play button — with no scroll-driven animation, so
+ * nothing moves or fades while the page is scrolled.
+ *
+ * Only the hero canvas is watched: past the first screen the turntable stops
+ * rendering instead of costing frames for the rest of the page.
+ * ------------------------------------------------------------------------- */
+
+const SECTIONS = [
+  {
+    icon: Play,
+    title: 'Walk the whole mall.',
+    copy: 'First-person, at eye height, through every aisle. Drag to look around, use the arrow pad to move, and take the glass lift between floors.',
+  },
+  {
+    icon: ImagePlus,
+    title: 'Your photos on the shelves.',
+    copy: 'Add one photo and it appears on a shelf today. Schedule it for a later date and it shows up on its own, ready for you to walk over and see.',
+  },
+  {
+    icon: Sun,
+    title: 'A mall that lives.',
+    copy: 'The glass looks out on a real hill. Sunrise, weather and season follow your own clock, so the light outside changes while you walk through.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Made to be played.',
+    copy: 'Nothing to install and no menus in the way. Big touch controls on a phone, the same mall in full screen on a desktop or tablet.',
+  },
 ]
 
-function BrandMark() {
-  return <span className="cinematic-brand"><span className="brand-mark"><span /></span><span>VIRTUAL MALL <b>STUDIO</b></span></span>
+const SEASONS = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter']
+
+const LIGHT_LABELS = {
+  sunrise: 'Morning light',
+  day: 'Daylight',
+  sunset: 'Golden hour',
+  'blue-hour': 'Blue hour',
+  night: 'Lights on',
 }
 
-export default function ScrollytellingLanding({ onEnterMall, onOpenProjects }) {
-  const stageRef = useRef(null)
-  const weatherParticles = useMemo(() => Array.from({ length: 34 }, (_, index) => ({
-    x: (index * 37 + 13) % 100,
-    delay: -((index * 1.7) % 16),
-    duration: 10 + ((index * 3) % 9),
-    drift: ((index * 17) % 81) - 40,
-    size: 3 + ((index * 7) % 8),
-  })), [])
-  const [progress, setProgress] = useState(0)
-  const [skipNextTime, setSkipNextTime] = useState(() => localStorage.getItem('vms.skipIntro') === 'true')
+function currentLight() {
+  const now = new Date()
+  const hour = now.getHours() + now.getMinutes() / 60
+  const time = hour < 6 ? 'night' : hour < 9 ? 'sunrise' : hour < 18 ? 'day' : hour < 20 ? 'sunset' : hour < 21 ? 'blue-hour' : 'night'
+  return {
+    season: SEASONS[now.getMonth()] || 'spring',
+    time,
+    label: LIGHT_LABELS[time] || 'Daylight',
+    seasonLabel: `${(SEASONS[now.getMonth()] || 'spring').toUpperCase()} · ${(LIGHT_LABELS[time] || 'Daylight').toUpperCase()}`,
+  }
+}
+
+function BrandMark() {
+  return <span className="game-brand"><span className="brand-mark"><span /></span><span>VIRTUAL MALL <b>STUDIO</b></span></span>
+}
+
+export default function ScrollytellingLanding({ projectName = 'My Virtual Mall', onEnterMall }) {
+  const heroRef = useRef(null)
+  const detailsRef = useRef(null)
+  const [heroVisible, setHeroVisible] = useState(true)
   const [reducedMotion, setReducedMotion] = useState(false)
-  const [arrived, setArrived] = useState(false)
-  const enterRef = useRef(onEnterMall)
-  const enteredRef = useRef(false)
-  enterRef.current = onEnterMall
-  const chapterIndex = progress < 0.1 ? 0
-    : progress < 0.3 ? 1
-      : progress < 0.5 ? 2
-        : progress < 0.7 ? 3
-          : progress < 0.9 ? 4
-            : 5
-  const chapter = chapters[chapterIndex]
-  const season = ['spring', 'summer', 'autumn', 'winter'][Math.min(3, Math.max(0, Math.floor((progress - 0.1) / 0.2)))]
-  const time = ['sunrise', 'day', 'sunset', 'blue-hour', 'night'][Math.min(4, Math.floor(progress * 5))]
-  const mallProgress = useMemo(() => Math.min(1, Math.max(0, progress)), [progress])
-  const insideMall = mallProgress >= 0.955
-  const entryGlow = reducedMotion ? 0 : Math.max(0, 1 - Math.abs(progress - 0.93) / 0.055) * 0.72
+  const light = useRef(currentLight())
 
   useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const updatePreference = () => setReducedMotion(preference.matches)
-    updatePreference()
-    preference.addEventListener?.('change', updatePreference)
-    let frame = 0
-    const updateProgress = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        const stage = stageRef.current
-        if (!stage) return
-        const distance = Math.max(1, stage.offsetHeight - window.innerHeight)
-        const scrolled = Math.max(0, -stage.getBoundingClientRect().top)
-        setProgress(Math.min(1, scrolled / distance))
-      })
-    }
-    window.addEventListener('scroll', updateProgress, { passive: true })
-    window.addEventListener('resize', updateProgress)
-    updateProgress()
-    return () => {
-      cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', updateProgress)
-      window.removeEventListener('resize', updateProgress)
-      preference.removeEventListener?.('change', updatePreference)
-    }
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!motion) return undefined
+    const sync = () => setReducedMotion(motion.matches)
+    sync()
+    motion.addEventListener?.('change', sync)
+    return () => motion.removeEventListener?.('change', sync)
   }, [])
 
-  /* Warm the mall textures and shelf model while the visitor is still outside,
-     so entering the 3D scene is instant instead of a stalled canvas. */
+  /* Scrolling past the hero pauses the turntable instead of rendering a
+     full-screen canvas for the whole page. The context is kept, so scrolling
+     back up costs nothing. */
   useEffect(() => {
-    if (progress < 0.78) return
-    try {
-      preloadMallAssets()
-    } catch {
-      // Preloading is a nice-to-have; the scene has its own fallbacks.
-    }
-  }, [progress >= 0.78])
+    const hero = heroRef.current
+    if (!hero || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.01 })
+    observer.observe(hero)
+    return () => observer.disconnect()
+  }, [])
 
-  /* Reaching the end of the scroll takes the visitor inside automatically. */
-  useEffect(() => {
-    if (progress < 0.985) {
-      setArrived(false)
-      return undefined
-    }
-    setArrived(true)
-    const timer = window.setTimeout(() => {
-      if (enteredRef.current) return
-      enteredRef.current = true
-      enterRef.current?.()
-    }, reducedMotion ? 400 : 1200)
-    return () => window.clearTimeout(timer)
-  }, [progress, reducedMotion])
+  const enter = () => onEnterMall?.()
+  const scrollDown = () => detailsRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
 
-  const enter = () => {
-    if (enteredRef.current) return
-    enteredRef.current = true
-    onEnterMall()
-  }
-  const setSkipPreference = (checked) => {
-    setSkipNextTime(checked)
-    localStorage.setItem('vms.skipIntro', String(checked))
-  }
-
-  return <main className="cinematic-page">
-    <header className="cinematic-nav">
-      <button className="cinematic-brand-button" onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })} aria-label="Virtual Mall Studio home"><BrandMark /></button>
-      <div className="cinematic-nav-links"><span><span className="live-dot" /> A LIVING RETAIL WORLD</span><button onClick={onOpenProjects}>Projects <ArrowUpRight size={14} /></button></div>
+  return <main className="game-page">
+    <header className="game-topbar">
+      <BrandMark />
+      <button className="game-topbar-play" onClick={enter}><Play size={14} /> Play</button>
     </header>
-    <section className={`cinematic-stage season-${season} time-${time}${insideMall ? ' inside-mall' : ''}${arrived ? ' arriving-inside' : ''}`} ref={stageRef} aria-label="Scroll through the seasons and into the virtual mall">
-      <div className="cinematic-sticky">
-        <MallPreview className="cinematic-preview" cinematic reducedMotion={reducedMotion} season={season} time={time} progress={mallProgress} />
-        <div className="cinematic-vignette" />
-        <div className="cinematic-atmosphere" />
-        <div className={`cinematic-weather weather-${season}`} aria-hidden="true">
-          {weatherParticles.map((particle, index) => <i key={index} style={{
-            '--particle-x': `${particle.x}%`,
-            '--particle-delay': `${particle.delay}s`,
-            '--particle-duration': `${particle.duration}s`,
-            '--particle-drift': `${particle.drift}px`,
-            '--particle-size': `${particle.size}px`,
-          }} />)}
+
+    <section className="game-hero" ref={heroRef} aria-label={`${projectName} — play the virtual mall`}>
+      <div className="game-hero-canvas" aria-hidden="true">
+        <MallPreview reducedMotion={reducedMotion} paused={!heroVisible} season={light.current.season} />
+      </div>
+      <div className="game-hero-shade" aria-hidden="true" />
+      <div className="game-hero-body">
+        <span className="game-chip"><Sparkles size={12} /> {light.current.seasonLabel}</span>
+        <h1>{projectName}</h1>
+        <p>Step inside your own mall: walk it, look around, and put a photo on any shelf.</p>
+        <div className="game-hero-actions">
+          <button className="game-play" onClick={enter}><Play size={19} /> Play</button>
+          <button className="game-walk-detail" onClick={scrollDown}>What&rsquo;s inside <ArrowDown size={14} /></button>
         </div>
-        <div className="cinematic-entry-glow" style={{ opacity: entryGlow }} aria-hidden="true" />
-        <div className="cinematic-intro-copy">
-          <span className="cinematic-eyebrow"><Sparkles size={13} /> {chapter.eyebrow}</span>
-          <h1>{chapter.title}</h1>
-          <p>{chapter.copy}</p>
-        </div>
-        <div className="cinematic-status"><span>{season.toUpperCase()}</span><i /><span>{time.replace('-', ' ').toUpperCase()}</span></div>
-        <div className="cinematic-actions">
-          <button className={`cinematic-enter${arrived ? ' cinematic-enter-busy' : ''}`} onClick={enter} disabled={arrived && enteredRef.current}>
-            <span>{arrived ? 'Entering the mall' : 'Enter the mall'}</span>
-            {arrived ? <i className="cinematic-enter-dot" aria-hidden="true" /> : <ArrowRight size={16} />}
-          </button>
-          {arrived && <span className="cinematic-auto-note" role="status">Taking you inside…</span>}
-        </div>
-        <label className="skip-preference"><input type="checkbox" checked={skipNextTime} onChange={(event) => setSkipPreference(event.target.checked)} /> Skip intro next time</label>
-        <div className="cinematic-scroll-cue"><ArrowDown size={15} /><span>{arrived ? 'WELCOME IN' : 'SCROLL TO EXPLORE'}</span></div>
-        <div className="cinematic-progress"><i style={{ transform: `scaleX(${progress})` }} /></div>
-        <span className="cinematic-wordmark">A PLACE FOR WHAT'S NEXT</span>
       </div>
     </section>
+
+    <section className="game-details" ref={detailsRef} aria-label="What you can do in the mall">
+      <div className="game-sections">
+        {SECTIONS.map((section, index) => {
+          const Icon = section.icon
+          return <article key={section.title} className="game-section">
+            <span className="game-section-mark"><Icon size={15} /></span>
+            <span className="game-section-index">{String(index + 1).padStart(2, '0')}</span>
+            <h2>{section.title}</h2>
+            <p>{section.copy}</p>
+          </article>
+        })}
+        <div className="game-end">
+          <button className="game-play" onClick={enter}><Play size={18} /> Play now</button>
+          <button className="game-topbar-play game-end-edit" onClick={enter}>Open the workspace <ArrowRight size={14} /></button>
+        </div>
+      </div>
+    </section>
+
+    <footer className="game-footer">
+      <BrandMark />
+      <span>Everything stays on this device.</span>
+    </footer>
   </main>
 }
