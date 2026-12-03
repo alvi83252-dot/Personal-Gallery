@@ -1165,6 +1165,7 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   /* The upload page runs on other devices, so it reads the shelf list from the
      sharing server rather than from this browser's saved project. */
   const shareLayoutKey = useMemo(() => (project.shops || []).map((item) => `${item.id}:${item.floorId}`).join('|'), [project.shops])
+  const sharedDisplays = useSharedDisplays(project)
   useEffect(() => {
     if (!sharedDisplays.available) return
     publishSharedLayout(project)
@@ -1182,7 +1183,6 @@ export default function MallEditor({ project, onBack, onUpdate }) {
   const undoStack = useRef([])
   const redoStack = useRef([])
   const { images, error: imageStorageError, loading: imagesLoading, refresh: refreshImages } = useProjectDisplayImages(project.id)
-  const sharedDisplays = useSharedDisplays(project)
   const localSchedules = project.displaySchedules || []
   const imageMap = useMemo(() => new Map([...images, ...sharedDisplays.images].map((image) => [image.id, image])), [images, sharedDisplays.images])
   /* Photos uploaded from other devices are read-only here: their record lives
